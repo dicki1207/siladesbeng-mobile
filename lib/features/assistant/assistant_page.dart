@@ -28,7 +28,7 @@ class _AssistantPageState extends State<AssistantPage> {
   _messages.add({
    'isUser': false,
    'text':
-     'Halo! Saya Asisten Virtual SiladesBeng 🤖\n\nAda yang bisa saya bantu terkait layanan desa, sewa alat, gas LPG, pasar daerah, atau laporan keluhan di Bengkalis? Silakan tanyakan langsung ✨.',
+     'Halo! Saya Asisten Virtual SegiDaerah 🤖\n\nAda yang bisa saya bantu terkait layanan sewa transportasi, sewa alat, gas LPG, pasar daerah, atau fasilitas umum di Kecamatan Bengkalis? Silakan tanyakan langsung ✨.',
    'time':
      '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
   });

@@ -4,7 +4,6 @@ import 'package:siladesbeng_mobile/widgets/premium_header.dart';
 import 'package:siladesbeng_mobile/features/store/store_page.dart';
 import 'package:siladesbeng_mobile/features/news/news_detail_page.dart';
 import 'package:siladesbeng_mobile/features/gas/gas_page.dart';
-import 'package:siladesbeng_mobile/features/report/report_page.dart';
 import 'package:siladesbeng_mobile/features/rental/car_rental_page.dart';
 import 'package:siladesbeng_mobile/features/rental/facility_rental_page.dart';
 import 'package:siladesbeng_mobile/features/rental/tool_package_booking_page.dart';
@@ -97,8 +96,10 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _handleUnitTap(String actionName) async {
-    // Akses publik untuk Pasar Daerah (Toko BUMDes)
-    if (actionName == 'Toko BUMDes' || actionName.toLowerCase().contains('pasar')) {
+    // Akses publik untuk Pasar Daerah (Toko BUMDes / Toko Daerah)
+    if (actionName == 'Toko BUMDes' ||
+        actionName == 'Toko Daerah' ||
+        actionName.toLowerCase().contains('pasar')) {
       Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const StorePage()),
@@ -122,12 +123,9 @@ class _SearchPageState extends State<SearchPage> {
           context,
           MaterialPageRoute(builder: (_) => const GasPage()),
         );
-      } else if (actionName == 'Buat Laporan' || actionName == 'Pelaporan') {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const ReportPage()),
-        );
-      } else if (actionName == 'Sewa Mobil') {
+      } else if (actionName == 'Sewa Mobil' ||
+          actionName == 'Sewa Transportasi' ||
+          actionName == 'Penyewaan Transportasi') {
         Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const CarRentalPage()),

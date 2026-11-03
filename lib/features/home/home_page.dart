@@ -14,7 +14,6 @@ import 'package:siladesbeng_mobile/features/auth/login_page.dart'; // Import Ful
 import 'package:siladesbeng_mobile/features/notification/notification_page.dart';
 import 'package:siladesbeng_mobile/features/rental/tool_package_booking_page.dart';
 import 'package:siladesbeng_mobile/features/gas/gas_page.dart';
-import 'package:siladesbeng_mobile/features/report/report_page.dart';
 import 'package:siladesbeng_mobile/features/rental/facility_rental_page.dart';
 import 'package:siladesbeng_mobile/features/rental/car_rental_page.dart';
 import 'package:siladesbeng_mobile/features/news/news_detail_page.dart';
@@ -56,6 +55,7 @@ class _HomePageState extends State<HomePage> {
   bool _isUnitPelayananExpanded = false;
   List<dynamic> _availableServices = [];
   List<Map<String, dynamic>> _popularItems = [];
+  String _selectedRekomendasiCategory = 'Semua';
   // _isLoading removed — fallback data renders instantly
   final ValueNotifier<Offset> _assistantPos = ValueNotifier(const Offset(-1, -1));
   final TextEditingController _searchController = TextEditingController();
@@ -161,16 +161,16 @@ class _HomePageState extends State<HomePage> {
   List<Map<String, String>> _getDefaultUnitPelayanan() {
     return [
       {
-        'action': 'Toko BUMDes',
+        'action': 'Toko Daerah',
         'imageUrl': 'assets/images/PasarDaerah.png',
         'color': 'teal',
         'title': 'Pasar Daerah',
       },
       {
-        'action': 'Sewa Mobil',
+        'action': 'Sewa Transportasi',
         'imageUrl': 'assets/images/mobil.png',
         'color': 'blue',
-        'title': 'Penyewaan Mobil',
+        'title': 'Penyewaan Transportasi',
       },
       {
         'action': 'Sewa Alat',
@@ -179,10 +179,10 @@ class _HomePageState extends State<HomePage> {
         'title': 'Penyewaan Alat',
       },
       {
-        'action': 'Buat Laporan',
-        'imageUrl': 'assets/images/lapor.png',
-        'color': 'red',
-        'title': 'Pelaporan',
+        'action': 'Toko Daerah',
+        'imageUrl': 'assets/images/PasarDaerah.png',
+        'color': 'teal',
+        'title': 'Pasar Daerah',
       },
       {
         'action': 'Beli Gas',
@@ -382,8 +382,11 @@ class _HomePageState extends State<HomePage> {
 
     if (!mounted) return;
 
-    // Akses publik untuk Pasar Daerah (Toko BUMDes)
-    if (actionName == 'Toko BUMDes') {
+    // Akses publik untuk Pasar Daerah (Toko BUMDes / Toko Daerah)
+    if (actionName == 'Toko BUMDes' ||
+        actionName == 'Toko Daerah' ||
+        actionName == 'Pasar Daerah' ||
+        actionName == 'Beli Produk') {
       Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const StorePage()),
@@ -456,14 +459,11 @@ class _HomePageState extends State<HomePage> {
           context,
           MaterialPageRoute(builder: (_) => const GasPage()),
         );
-      } else if (actionName == 'Buat Laporan' || actionName == 'Pelaporan') {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const ReportPage()),
-        );
       } else if (actionName == 'Sewa Mobil' ||
           actionName == 'Sewa Kendaraan' ||
           actionName == 'Penyewaan Kendaraan' ||
+          actionName == 'Sewa Transportasi' ||
+          actionName == 'Penyewaan Transportasi' ||
           actionName == 'Ambulans & Bus') {
         Navigator.push(
           context,
@@ -769,7 +769,7 @@ class _HomePageState extends State<HomePage> {
             descTextStyle: TextStyle(fontSize: 12.0.sp, fontWeight: FontWeight.w400, color: Color(0xFF475569), height: 1.35),
             key: _keyNotif,
             title: 'Notifikasi & Info Masuk',
-            description: 'Lihat info pengumuman desa, pembaruan laporan, dan status pesanan Pasar Daerah Anda di sini.',
+            description: 'Lihat info pengumuman daerah dan status pesanan layanan Anda di sini.',
             targetShapeBorder: const CircleBorder(),
             child: GestureDetector(
               onTap: () {
@@ -1094,8 +1094,8 @@ class _HomePageState extends State<HomePage> {
       titleTextStyle: TextStyle(fontSize: 14.5.sp, fontWeight: FontWeight.w700, color: Color(0xFF0F172A), letterSpacing: -0.2),
       descTextStyle: TextStyle(fontSize: 12.0.sp, fontWeight: FontWeight.w400, color: Color(0xFF475569), height: 1.35),
       key: _keyUnitPelayanan,
-      title: 'Layanan Desa & BUMDes',
-      description: 'Pusat layanan digital desa: Pelaporan warga, belanja Pasar Daerah, beli Gas, hingga sewa alat/mobil.',
+      title: 'Layanan Daerah & BUMDes',
+      description: 'Pusat layanan digital: Belanja Pasar Daerah, isi ulang Gas LPG, hingga sewa alat dan transportasi di Kecamatan Bengkalis.',
       targetBorderRadius: BorderRadius.circular(20.r),
       child: Container(
         margin: EdgeInsets.only(
@@ -1311,25 +1311,67 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildBumdesStoreMini() {
-    // We no longer use mock products here, we use _popularItems.
-    // If it's empty, we won't show the horizontal list.
     if (_popularItems.isEmpty) return const SizedBox.shrink();
 
+    // Filter items based on selected category chip
+    final filteredItems = _selectedRekomendasiCategory == 'Semua'
+        ? _popularItems
+        : _popularItems.where((item) {
+            final cat = (item['category'] ?? '').toString().toLowerCase();
+            final sel = _selectedRekomendasiCategory.toLowerCase();
+            if (sel.contains('gas')) return cat.contains('gas');
+            if (sel.contains('alat')) return cat.contains('alat');
+            if (sel.contains('transportasi') || sel.contains('kendaraan') || sel.contains('mobil')) {
+              return cat.contains('transportasi') || cat.contains('mobil');
+            }
+            if (sel.contains('pasar')) return cat.contains('pasar');
+            return true;
+          }).toList();
+
+    final chips = [
+      'Semua',
+      'Penjualan Gas',
+      'Penyewaan Alat',
+      'Penyewaan Transportasi',
+      'Pasar Daerah',
+    ];
+
     return Container(
-      margin: EdgeInsets.only(top: 6.h),
+      margin: EdgeInsets.only(top: 14.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Header: Judul & Subjudul
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 20.w),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  'Populer',
-                  style: Theme.of(context).textTheme.titleLarge!.copyWith(
-                    color: Theme.of(context).primaryColor,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Rekomendasi Produk',
+                        style: Theme.of(context).textTheme.titleLarge!.copyWith(
+                              color: Theme.of(context).textTheme.titleLarge?.color ?? const Color(0xFF1E293B),
+                              fontWeight: FontWeight.w800,
+                              fontSize: 18.sp,
+                              letterSpacing: -0.3,
+                            ),
+                      ),
+                      SizedBox(height: 2.h),
+                      Text(
+                        'Ketersediaan resmi terdekat di wilayah Anda',
+                        style: TextStyle(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white60
+                              : const Color(0xFF64748B),
+                          fontSize: 11.5.sp,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 GestureDetector(
@@ -1341,69 +1383,194 @@ class _HomePageState extends State<HomePage> {
                       ),
                     );
                   },
-                  child: Text(
-                    'Lihat Semua',
-                    style: TextStyle(
-                      color: Theme.of(context).primaryColor,
-                      fontSize: 13.sp,
-                      fontWeight: FontWeight.bold,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: 2.h),
+                    child: Text(
+                      'Lihat Semua',
+                      style: TextStyle(
+                        color: Theme.of(context).primaryColor,
+                        fontSize: 12.5.sp,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
           ),
+
           SizedBox(height: 12.h),
+
+          // Filter Chips (Pill Buttons)
           SizedBox(
-            height: 175,
-            child: ListView.builder(
+            height: 34.h,
+            child: ListView.separated(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.symmetric(horizontal: 16.w),
-              itemCount: _popularItems.length > 5
-                  ? 5
-                  : _popularItems.length,
+              padding: EdgeInsets.symmetric(horizontal: 20.w),
+              itemCount: chips.length,
+              separatorBuilder: (_, _) => SizedBox(width: 8.w),
               itemBuilder: (context, index) {
-                final product = _popularItems[index];
-
-                String name = product['name'] ?? product['nama_produk'] ?? 'Tanpa Nama';
-                dynamic rawPrice = product['price'] ?? product['harga'] ?? 0;
-                double price = (rawPrice is String)
-                    ? (double.tryParse(rawPrice) ?? 0)
-                    : (rawPrice as num).toDouble();
-                String imageUrl = product['image_url'] ?? '';
-                if (imageUrl.startsWith('http://siladesbeng')) {
-                  imageUrl = imageUrl.replaceFirst('http://', 'https://');
-                }
-                String satuan = product['satuan'] != null ? '/ ${product['satuan']}' : '';
-
+                final chip = chips[index];
+                final isSelected = _selectedRekomendasiCategory == chip;
                 return GestureDetector(
                   onTap: () {
-                    String type = product['type'] ?? 'pasar';
-                    if (type == 'pasar') {
-                      _checkLoginAndProceed('Toko BUMDes');
-                    } else if (type == 'gas') {
-                      _checkLoginAndProceed('Beli Gas');
-                    } else if (type == 'mobil') {
-                      _checkLoginAndProceed('Sewa Mobil');
-                    } else if (type == 'alat') {
-                      _checkLoginAndProceed('Sewa Alat');
-                    } else if (type == 'fasilitas') {
-                      _checkLoginAndProceed('Sewa Fasilitas');
-                    } else {
-                      _checkLoginAndProceed('Toko BUMDes');
-                    }
+                    setState(() {
+                      _selectedRekomendasiCategory = chip;
+                    });
                   },
-                  child: Container(
-                    width: 140,
-                    margin: EdgeInsets.only(right: 12.w, bottom: 4.h),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? Theme.of(context).primaryColor
+                          : (Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white.withValues(alpha: 0.06)
+                              : Colors.grey.shade100),
+                      borderRadius: BorderRadius.circular(20.r),
+                      border: Border.all(
+                        color: isSelected
+                            ? Theme.of(context).primaryColor
+                            : (Theme.of(context).brightness == Brightness.dark
+                                ? Colors.white12
+                                : Colors.grey.shade300),
+                        width: 1,
+                      ),
+                    ),
+                    child: Center(
+                      child: Text(
+                        chip,
+                        style: TextStyle(
+                          color: isSelected
+                              ? Colors.white
+                              : (Theme.of(context).brightness == Brightness.dark
+                                  ? Colors.white70
+                                  : const Color(0xFF334155)),
+                          fontSize: 11.5.sp,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+
+          SizedBox(height: 14.h),
+
+          // Horizontal Products List
+          if (filteredItems.isEmpty)
+            Container(
+              margin: EdgeInsets.symmetric(horizontal: 20.w, vertical: 12.h),
+              padding: EdgeInsets.all(20.w),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardColor,
+                borderRadius: BorderRadius.circular(16.r),
+                border: Border.all(
+                  color: Colors.grey.withValues(alpha: 0.15),
+                ),
+              ),
+              child: Center(
+                child: Text(
+                  'Belum ada produk untuk kategori ini.',
+                  style: TextStyle(
+                    fontSize: 12.sp,
+                    color: Colors.grey,
+                  ),
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              height: 240.h,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                padding: EdgeInsets.symmetric(horizontal: 16.w),
+                itemCount: filteredItems.length > 8 ? 8 : filteredItems.length,
+                itemBuilder: (context, index) {
+                  final product = filteredItems[index];
+
+                  String name = product['name'] ?? product['nama_produk'] ?? 'Tanpa Nama';
+                  dynamic rawPrice = product['price'] ?? product['harga'] ?? 0;
+                  double price = (rawPrice is String)
+                      ? (double.tryParse(rawPrice) ?? 0)
+                      : (rawPrice as num).toDouble();
+                  String imageUrl = product['image_url'] ?? '';
+                  if (imageUrl.startsWith('http://siladesbeng')) {
+                    imageUrl = imageUrl.replaceFirst('http://', 'https://');
+                  }
+                  String satuan = product['satuan'] != null ? '/ ${product['satuan']}' : '';
+                  String type = product['type'] ?? 'pasar';
+                  String category = product['category'] ?? 'Pasar Daerah';
+
+                  // Badge Color & Action Button config
+                  Color badgeColor;
+                  Color actionBtnColor;
+                  String actionLabel;
+                  String actionTarget;
+
+                  switch (type) {
+                    case 'gas':
+                      badgeColor = const Color(0xFFEA580C); // Oranye
+                      actionBtnColor = const Color(0xFFEA580C);
+                      actionLabel = 'Pesan Gas';
+                      actionTarget = 'Beli Gas';
+                      break;
+                    case 'alat':
+                      badgeColor = const Color(0xFF059669); // Emerald
+                      actionBtnColor = const Color(0xFF059669);
+                      actionLabel = 'Sewa Alat';
+                      actionTarget = 'Sewa Alat';
+                      break;
+                    case 'mobil':
+                      badgeColor = const Color(0xFF2563EB); // Biru
+                      actionBtnColor = const Color(0xFF2563EB);
+                      actionLabel = 'Sewa Transportasi';
+                      actionTarget = 'Sewa Transportasi';
+                      break;
+                    case 'fasilitas':
+                      badgeColor = const Color(0xFF9333EA); // Ungu
+                      actionBtnColor = const Color(0xFF9333EA);
+                      actionLabel = 'Ajukan Izin';
+                      actionTarget = 'Sewa Fasilitas';
+                      break;
+                    case 'pasar':
+                    default:
+                      badgeColor = const Color(0xFFD97706); // Amber
+                      actionBtnColor = const Color(0xFF115789);
+                      actionLabel = 'Beli Produk';
+                      actionTarget = 'Toko Daerah';
+                      break;
+                  }
+
+                  // Status / Stok Text
+                  String statusText = 'Siap Dipesan';
+                  if (type == 'fasilitas') {
+                    statusText = 'Tersedia izin kegiatan';
+                  } else if (product['stock'] != null) {
+                    final stockNum = num.tryParse(product['stock'].toString()) ?? 0;
+                    if (stockNum > 0) {
+                      statusText = 'Stok: $stockNum ${product['satuan'] ?? ''}'.trim();
+                    }
+                  }
+
+                  return Container(
+                    width: 160.w,
+                    margin: EdgeInsets.only(right: 12.w, bottom: 6.h),
                     decoration: BoxDecoration(
                       color: Theme.of(context).cardColor,
                       borderRadius: BorderRadius.circular(16.r),
+                      border: Border.all(
+                        color: Colors.grey.withValues(alpha: 0.12),
+                        width: 1,
+                      ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withAlpha(10),
-                          blurRadius: 8,
+                          color: Colors.black.withValues(alpha: 0.04),
+                          blurRadius: 10,
                           offset: const Offset(0, 4),
                         ),
                       ],
@@ -1411,121 +1578,172 @@ class _HomePageState extends State<HomePage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // Gambar + Badge Kategori
                         Stack(
                           children: [
                             Container(
-                              height: 100,
+                              height: 105.h,
                               width: double.infinity,
                               decoration: BoxDecoration(
-                                color: Colors.grey[200],
+                                color: Theme.of(context).brightness == Brightness.dark
+                                    ? Colors.white.withValues(alpha: 0.05)
+                                    : const Color(0xFFF8FAFC),
                                 borderRadius: BorderRadius.vertical(
-                                  top: Radius.circular(16.r),
+                                  top: Radius.circular(15.r),
                                 ),
                               ),
                               child: imageUrl.isNotEmpty
                                   ? ClipRRect(
                                       borderRadius: BorderRadius.vertical(
-                                        top: Radius.circular(16.r),
+                                        top: Radius.circular(15.r),
                                       ),
                                       child: CachedNetworkImage(
                                         imageUrl: imageUrl,
                                         cacheManager: CustomCacheManager(),
                                         fit: BoxFit.cover,
-                                        memCacheWidth: 500,
+                                        memCacheWidth: 400,
                                         httpHeaders: const {
                                           'Referer': 'https://siladesbeng.inovasia.site/',
                                           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
                                         },
-                                        placeholder: (ctx, url) => Container(color: Colors.grey[200]),
-                                        errorWidget: (ctx, url, err) => const Icon(Icons.broken_image, color: Colors.grey),
+                                        placeholder: (ctx, url) => Container(
+                                          color: Colors.grey.withValues(alpha: 0.1),
+                                          child: const Center(
+                                            child: SizedBox(
+                                              width: 20,
+                                              height: 20,
+                                              child: CircularProgressIndicator(strokeWidth: 2),
+                                            ),
+                                          ),
+                                        ),
+                                        errorWidget: (ctx, url, err) => Center(
+                                          child: Icon(Icons.inventory_2_outlined, color: Colors.grey[400], size: 32.sp),
+                                        ),
                                       ),
                                     )
-                                  : const Icon(
-                                      Icons.storefront,
-                                      color: Colors.grey,
+                                  : Center(
+                                      child: Icon(
+                                        Icons.inventory_2_outlined,
+                                        color: Colors.grey[400],
+                                        size: 32.sp,
+                                      ),
                                     ),
                             ),
+                            // Category Badge
                             Positioned(
                               top: 6.h,
-                              right: 6.w,
+                              left: 6.w,
                               child: Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 6.w,
-                                  vertical: 2.h,
-                                ),
+                                padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFEF4444),
+                                  color: badgeColor,
                                   borderRadius: BorderRadius.circular(6.r),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.black.withAlpha(20),
+                                      color: Colors.black.withValues(alpha: 0.2),
                                       blurRadius: 4,
                                     ),
                                   ],
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.local_fire_department_rounded,
-                                      color: Colors.white,
-                                      size: 11.sp,
-                                    ),
-                                    SizedBox(width: 2.w),
-                                    Text(
-                                      'HOT',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 9.sp,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 0.3,
-                                      ),
-                                    ),
-                                  ],
+                                child: Text(
+                                  category,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 8.5.sp,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        Padding(
-                          padding: EdgeInsets.all(8.0.w),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                name,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12.sp,
+
+                        // Info Produk (Nama, Harga, Stok)
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      name,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12.sp,
+                                        height: 1.2,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    SizedBox(height: 3.h),
+                                    Text(
+                                      '${NumberFormat.currency(
+                                        locale: 'id',
+                                        symbol: 'Rp',
+                                        decimalDigits: 0,
+                                      ).format(price)} $satuan'.trim(),
+                                      style: TextStyle(
+                                        color: const Color(0xFF115789),
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 11.5.sp,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    SizedBox(height: 2.h),
+                                    Text(
+                                      statusText,
+                                      style: TextStyle(
+                                        color: Theme.of(context).brightness == Brightness.dark
+                                            ? Colors.white54
+                                            : Colors.grey[500],
+                                        fontSize: 9.5.sp,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              SizedBox(height: 3.h),
-                              Text(
-                                '${NumberFormat.currency(
-                                  locale: 'id',
-                                  symbol: 'Rp',
-                                  decimalDigits: 0,
-                                ).format(price)} $satuan'.trim(),
-                                style: TextStyle(
-                                  color: Color(0xFF0EA5E9),
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 11.5.sp,
+
+                                // Tombol Aksi Langsung
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 28.h,
+                                  child: ElevatedButton(
+                                    onPressed: () => _checkLoginAndProceed(actionTarget),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: actionBtnColor,
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: EdgeInsets.zero,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8.r),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      actionLabel,
+                                      style: TextStyle(
+                                        fontSize: 10.sp,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
         ],
       ),
     );

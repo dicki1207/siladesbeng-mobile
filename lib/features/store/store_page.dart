@@ -33,7 +33,6 @@ class _StorePageState extends State<StorePage> {
 
   String _selectedCategory = 'Semua';
   String _selectedSort = 'latest';
-  String _selectedKecamatan = 'Semua Kecamatan';
   String _selectedDesa = 'Semua Desa';
   String _searchQuery = '';
   List<String> _categories = [
@@ -51,22 +50,9 @@ class _StorePageState extends State<StorePage> {
 
   final TextEditingController _searchController = TextEditingController();
 
-  final List<String> _kecamatanList = [
-    'Semua Kecamatan',
-    'Kec. Bengkalis',
-    'Kec. Bantan',
-    'Kec. Bukit Batu',
-    'Kec. Siak Kecil',
-    'Kec. Mandau',
-    'Kec. Pinggir',
-    'Kec. Rupat',
-  ];
-
-  final Map<String, List<String>> _desaPerKecamatan = {
-    'Semua Kecamatan': ['Semua Desa'],
-    'Kec. Bengkalis': [
-      'Semua Desa',
-      'Desa Air Putih',
+  final List<String> _desaList = [
+    'Semua Desa',
+    'Desa Air Putih',
       'Desa Damai',
       'Desa Kelapapati',
       'Desa Kelebuk',
@@ -97,162 +83,8 @@ class _StorePageState extends State<StorePage> {
       'Kelurahan Bengkalis Kota',
       'Kelurahan Damon',
       'Kelurahan Rimba Sekampung',
-    ],
-    'Kec. Bantan': [
-      'Semua Desa',
-      'Desa Bantan Tengah',
-      'Desa Bantan Air',
-      'Desa Bantan Tua',
-      'Desa Teluk Pambang',
-      'Desa Selat Baru',
-      'Desa Teluk Lancar',
-      'Desa Kembung Luar',
-      'Desa Jangkang',
-      'Desa Muntai',
-      'Desa Resam Lapis',
-      'Desa Berancah',
-      'Desa Ulu Pulau',
-      'Desa Mentayan',
-      'Desa Pambang Pesisir',
-      'Desa Sukamaju',
-      'Desa Pambang Baru',
-      'Desa Kembung Baru',
-      'Desa Pasiran',
-      'Desa Bantan Sari',
-      'Desa Bantan Timur',
-      'Desa Teluk Papal',
-      'Desa Muntai Barat',
-      'Desa Deluk',
-    ],
-    'Kec. Bukit Batu': [
-      'Semua Desa',
-      'Desa Sejangat',
-      'Desa Dompas',
-      'Desa Pangkalan Jambi',
-      'Desa Sungai Selari',
-      'Desa Buruk Bakul',
-      'Desa Bukit Kerikil',
-      'Desa Sukajadi',
-      'Desa Batang Duku',
-      'Desa Pakning Asal',
-      'Kelurahan Sungai Pakning',
-    ],
-    'Kec. Mandau': [
-      'Semua Desa',
-      'Desa Bathin Betuah',
-      'Desa Harapan Baru',
-      'Kelurahan Air Jamban',
-      'Kelurahan Babussalam',
-      'Kelurahan Balik Alam',
-      'Kelurahan Batang Serosa',
-      'Kelurahan Duri Barat',
-      'Kelurahan Duri Timur',
-      'Kelurahan Gajah Sakti',
-      'Kelurahan Pematang Pudu',
-      'Kelurahan Talang Mandi',
-    ],
-    'Kec. Rupat': [
-      'Semua Desa',
-      'Desa Darul Aman',
-      'Desa Dungun Baru',
-      'Desa Hutan Panjang',
-      'Desa Makeruh',
-      'Desa Pancur Jaya',
-      'Desa Pangkalan Nyirih',
-      'Desa Pangkalan Pinang',
-      'Desa Parit Kebumen',
-      'Desa Sri Tanjung',
-      'Desa Sukarjo Mesim',
-      'Desa Sungai Cingam',
-      'Desa Teluk Lecah',
-      'Kelurahan Batu Panjang',
-      'Kelurahan Pergam',
-      'Kelurahan Tanjung Kapal',
-      'Kelurahan Terkul',
-    ],
-    'Kec. Rupat Utara': [
-      'Semua Desa',
-      'Desa Tanjung Medang',
-      'Desa Teluk Rhu',
-      'Desa Tanjung Punak',
-      'Desa Titi Akar',
-      'Desa Kadur',
-      'Desa Hutan Ayu',
-      'Desa Suka Damai',
-      'Desa Puteri Sembilan',
-    ],
-    'Kec. Siak Kecil': [
-      'Semua Desa',
-      'Desa Lubuk Muda',
-      'Desa Tanjung Belit',
-      'Desa Sumber Jaya',
-      'Desa Sungai Siput',
-      'Desa Sepotong',
-      'Desa Lubuk Garam',
-      'Desa Lubuk Gaung',
-      'Desa Tanjung Damai',
-      'Desa Langkat',
-      'Desa Sadar Jaya',
-      'Desa Sungai Linau',
-      'Desa Muara Dua',
-      'Desa Bandar Jaya',
-      'Desa Tanjung Datuk',
-      'Desa Liang Banir',
-      'Desa Koto Raja',
-      'Desa Sungai Nibung',
-    ],
-    'Kec. Pinggir': [
-      'Semua Desa',
-      'Desa Balai Pungut',
-      'Desa Muara Basung',
-      'Desa Pinggir',
-      'Desa Semunai',
-      'Desa Sungai Meranti',
-      'Desa Tengganau',
-      'Desa Buluh Apo',
-      'Desa Pangkalan Libut',
-      'Kelurahan Balai Raja',
-      'Kelurahan Titian Antui',
-    ],
-    'Kec. Bandar Laksamana': [
-      'Semua Desa',
-      'Desa Parit I Api Api',
-      'Desa Temiang',
-      'Desa Api Api',
-      'Desa Tenggayun',
-      'Desa Sepahat',
-      'Desa Bukit Kerikil',
-      'Desa Tanjung Leban',
-    ],
-    'Kec. Talang Muandau': [
-      'Semua Desa',
-      'Desa Beringin',
-      'Desa Koto Pait Beringin',
-      'Desa Kuala Penaso',
-      'Desa Melibur',
-      'Desa Serai Wangi',
-      'Desa Tasik Serai',
-      'Desa Tasik Serai Barat',
-      'Desa Tasik Serai Timur',
-      'Desa Tasik Tebing Serai',
-    ],
-    'Kec. Bathin Solapan': [
-      'Semua Desa',
-      'Desa Air Kulim',
-      'Desa Balai Makam',
-      'Desa Bathin Sobanga',
-      'Desa Boncah Mahang',
-      'Desa Buluh Manis',
-      'Desa Bumbung',
-      'Desa Kesumboampai',
-      'Desa Pamesi',
-      'Desa Pematang Obo',
-      'Desa Petani',
-      'Desa Sebangar',
-      'Desa Simpang Padang',
-      'Desa Tambusai Batang Dui',
-    ],
-  };
+  ];
+
 
   @override
   void initState() {
@@ -350,13 +182,6 @@ class _StorePageState extends State<StorePage> {
           return region.toLowerCase().contains(_selectedDesa.toLowerCase()) ||
               lokasi.toLowerCase().contains(_selectedDesa.toLowerCase());
         }).toList();
-      } else if (_selectedKecamatan != 'Semua Kecamatan') {
-        filtered = filtered.where((p) {
-          final lokasi = p['lokasi']?.toString() ?? '';
-          return lokasi.toLowerCase().contains(
-            _selectedKecamatan.toLowerCase(),
-          );
-        }).toList();
       }
 
       final favIds = await _pasarFavService.getFavoriteProductIds();
@@ -386,15 +211,12 @@ class _StorePageState extends State<StorePage> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        String tempKecamatan = _selectedKecamatan;
         String tempDesa = _selectedDesa;
         String tempSort = _selectedSort;
         String tempCategory = _selectedCategory;
 
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final List<String> currentDesaList =
-                _desaPerKecamatan[tempKecamatan] ?? ['Semua Desa'];
 
             return Container(
               decoration: BoxDecoration(
@@ -462,7 +284,6 @@ class _StorePageState extends State<StorePage> {
                           onPressed: () {
                             setModalState(() {
                               tempCategory = 'Semua';
-                              tempKecamatan = 'Semua Kecamatan';
                               tempDesa = 'Semua Desa';
                               tempSort = 'latest';
                             });
@@ -548,17 +369,17 @@ class _StorePageState extends State<StorePage> {
                     ),
                     SizedBox(height: 18.h),
 
-                    // 2. Wilayah Kecamatan (Antar-Kecamatan)
+                    // 2. Wilayah Desa (Kecamatan Bengkalis)
                     Row(
                       children: [
                         Icon(
-                          Icons.location_city_rounded,
+                          Icons.holiday_village_rounded,
                           size: 18.sp,
                           color: primaryColor,
                         ),
                         SizedBox(width: 6.w),
                         Text(
-                          '2. Wilayah Kecamatan (Kab. Bengkalis)',
+                          '2. Wilayah Desa (Kecamatan Bengkalis)',
                           style: TextStyle(
                             fontSize: 13.5.sp,
                             fontWeight: FontWeight.bold,
@@ -570,12 +391,12 @@ class _StorePageState extends State<StorePage> {
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: _kecamatanList.map((kec) {
-                        final isSelected = tempKecamatan == kec;
+                      children: _desaList.map((desa) {
+                        final isSelected = tempDesa == desa;
                         return ChoiceChip(
                           showCheckmark: false,
                           avatar: null,
-                          label: Text(kec),
+                          label: Text(desa),
                           selected: isSelected,
                           selectedColor: primaryColor.withValues(
                             alpha: isDark ? 0.25 : 0.15,
@@ -608,113 +429,13 @@ class _StorePageState extends State<StorePage> {
                           onSelected: (selected) {
                             if (selected) {
                               setModalState(() {
-                                tempKecamatan = kec;
-                                tempDesa = 'Semua Desa';
+                                tempDesa = desa;
                               });
                             }
                           },
                         );
                       }).toList(),
                     ),
-
-                    // Sub-wilayah Desa (Muncul saat memilih kecamatan spesifik)
-                    if (tempKecamatan != 'Semua Kecamatan') ...[
-                      SizedBox(height: 14.h),
-                      Container(
-                        width: double.infinity,
-                        padding: EdgeInsets.all(14.w),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF0F172A)
-                              : const Color(0xFFF0FDF4),
-                          borderRadius: BorderRadius.circular(16.r),
-                          border: Border.all(
-                            color: isDark
-                                ? const Color(0xFF059669).withValues(alpha: 0.3)
-                                : const Color(0xFFA7F3D0),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.holiday_village_rounded,
-                                  size: 17.sp,
-                                  color: Color(0xFF10B981),
-                                ),
-                                SizedBox(width: 6.w),
-                                Expanded(
-                                  child: Text(
-                                    'Pilih Desa di $tempKecamatan',
-                                    style: TextStyle(
-                                      fontSize: 13.sp,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark
-                                          ? const Color(0xFF34D399)
-                                          : const Color(0xFF065F46),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            SizedBox(height: 10.h),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: currentDesaList.map((desa) {
-                                final isSelected = tempDesa == desa;
-                                return ChoiceChip(
-                                  showCheckmark: false,
-                                  avatar: null,
-                                  label: Text(desa),
-                                  selected: isSelected,
-                                  selectedColor: const Color(
-                                    0xFF10B981,
-                                  ).withValues(
-                                    alpha: isDark ? 0.28 : 0.18,
-                                  ),
-                                  backgroundColor: isDark
-                                      ? const Color(0xFF1E293B)
-                                      : Colors.white,
-                                  labelStyle: TextStyle(
-                                    color: isSelected
-                                        ? (isDark
-                                              ? Colors.white
-                                              : const Color(0xFF059669))
-                                        : (isDark
-                                              ? Colors.white70
-                                              : const Color(0xFF475569)),
-                                    fontWeight: isSelected
-                                        ? FontWeight.bold
-                                        : FontWeight.w500,
-                                    fontSize: 11.5.sp,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12.r),
-                                  ),
-                                  side: BorderSide(
-                                    color: isSelected
-                                        ? const Color(0xFF10B981)
-                                        : (isDark
-                                              ? Colors.white12
-                                              : const Color(0xFFD1D5DB)),
-                                    width: isSelected ? 1.4 : 1,
-                                  ),
-                                  onSelected: (selected) {
-                                    if (selected) {
-                                      setModalState(() => tempDesa = desa);
-                                    }
-                                  },
-                                );
-                              }).toList(),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
                     SizedBox(height: 20.h),
 
                     // 3. Urutan Harga / Waktu (3 Equal Columns Card)
@@ -801,7 +522,6 @@ class _StorePageState extends State<StorePage> {
                         onPressed: () {
                           setState(() {
                             _selectedCategory = tempCategory;
-                            _selectedKecamatan = tempKecamatan;
                             _selectedDesa = tempDesa;
                             _selectedSort = tempSort;
                           });
@@ -939,9 +659,7 @@ class _StorePageState extends State<StorePage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     const primaryColor = Color(0xFF0EA5E9);
 
-    final hasActiveRegionFilter =
-        _selectedKecamatan != 'Semua Kecamatan' ||
-        _selectedDesa != 'Semua Desa';
+    final hasActiveRegionFilter = _selectedDesa != 'Semua Desa';
     final hasActiveSortFilter = _selectedSort != 'latest';
     final hasRegionOrSortFilter = hasActiveRegionFilter || hasActiveSortFilter;
 
@@ -1268,9 +986,7 @@ class _StorePageState extends State<StorePage> {
                               color: Color(0xFF0284C7),
                             ),
                             label: Text(
-                              _selectedDesa != 'Semua Desa'
-                                  ? '$_selectedDesa ($_selectedKecamatan)'
-                                  : _selectedKecamatan,
+                              _selectedDesa,
                               style: TextStyle(
                                 fontSize: 11.sp,
                                 fontWeight: FontWeight.bold,
@@ -1287,7 +1003,6 @@ class _StorePageState extends State<StorePage> {
                             ),
                             onDeleted: () {
                               setState(() {
-                                _selectedKecamatan = 'Semua Kecamatan';
                                 _selectedDesa = 'Semua Desa';
                               });
                               _fetchData();

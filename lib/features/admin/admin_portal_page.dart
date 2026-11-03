@@ -3,7 +3,6 @@ import 'package:siladesbeng_mobile/widgets/custom_cached_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:showcaseview/showcaseview.dart';
-import 'package:siladesbeng_mobile/features/admin/admin_report_page.dart';
 import 'package:siladesbeng_mobile/features/admin/admin_warga_list_page.dart';
 import 'package:siladesbeng_mobile/features/profile/event_gotong_royong_page.dart';
 import 'package:siladesbeng_mobile/features/admin/create_news_page.dart';
@@ -24,9 +23,8 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   late final ShowcaseView _showcaseView;
   final GlobalKey _keyOfficerProfile = GlobalKey();
   final GlobalKey _keyStatsSummary = GlobalKey();
-  final GlobalKey _keyModulAduan = GlobalKey();
-  final GlobalKey _keyModulGotongRoyong = GlobalKey();
   final GlobalKey _keyModulDataWarga = GlobalKey();
+  final GlobalKey _keyModulGotongRoyong = GlobalKey();
 
   String _role = 'rt';
   String _adminName = 'Pengurus Wilayah';
@@ -36,11 +34,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   String _desaName = 'Desa Pematang';
 
   final AdminWilayahService _wilayahService = AdminWilayahService();
-  int _totalLaporan = 0;
-  int _laporanBaru = 0;
-  int _laporanDiproses = 0;
-  int _laporanSelesai = 0;
-  List<Map<String, dynamic>> _laporanTerbaru = [];
+  int _totalWarga = 0;
 
   @override
   void initState() {
@@ -62,9 +56,8 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   List<GlobalKey> get _activeShowcaseKeys => [
     _keyOfficerProfile,
     _keyStatsSummary,
-    _keyModulAduan,
-    _keyModulGotongRoyong,
     _keyModulDataWarga,
+    _keyModulGotongRoyong,
   ];
 
   Future<void> _checkAndStartShowcase() async {
@@ -127,14 +120,9 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       final data = result['data'];
       final statistik = data['statistik'] ?? {};
       final pengurus = data['pengurus'] ?? {};
-      final laporanList = data['laporan_terbaru'] as List? ?? [];
 
       setState(() {
-        _totalLaporan = statistik['total_laporan'] ?? 0;
-        _laporanBaru = statistik['laporan_baru'] ?? 0;
-        _laporanSelesai = statistik['laporan_selesai'] ?? 0;
-        _laporanDiproses = (_totalLaporan - _laporanBaru - _laporanSelesai)
-            .clamp(0, 999);
+        _totalWarga = statistik['total_warga'] ?? 0;
 
         if (pengurus['name'] != null &&
             pengurus['name'].toString().isNotEmpty) {
@@ -147,10 +135,6 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
         if (pengurus['rt'] != null) _rt = pengurus['rt'].toString();
         if (pengurus['rw'] != null) _rw = pengurus['rw'].toString();
         if (pengurus['desa'] != null) _desaName = pengurus['desa'].toString();
-
-        _laporanTerbaru = laporanList.map<Map<String, dynamic>>((item) {
-          return Map<String, dynamic>.from(item);
-        }).toList();
       });
     }
   }
@@ -492,89 +476,12 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
 
               const SizedBox(height: 12),
 
-              // 2. Alert Banner (Live Notification)
-              if (_laporanBaru > 0) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF1E293B)
-                        : const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: const Color(
-                        0xFFF59E0B,
-                      ).withAlpha(isDark ? 80 : 120),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF59E0B).withAlpha(30),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.notifications_active_rounded,
-                          color: Color(0xFFD97706),
-                          size: 14,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '$_laporanBaru aduan warga baru perlu ditindaklanjuti.',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: isDark
-                                ? const Color(0xFFFDE68A)
-                                : const Color(0xFF92400E),
-                          ),
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const AdminReportPage(),
-                            ),
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(6),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          child: const Text(
-                            'Tinjau ›',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFFD97706),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-
               // 3. Vibrant 3-Metric Stat Cards with Micro-Accents
               Showcase(
                 key: _keyStatsSummary,
-                title: 'Ringkasan Aduan Warga',
+                title: 'Ringkasan Administrasi Wilayah',
                 description:
-                    'Pantau cepat status aduan warga lingkungan Anda yang baru masuk, sedang ditangani, dan yang telah selesai.',
+                    'Pantau data warga yang terdata di lingkungan RT/RW Anda serta status modul layanan aktif.',
                 titleTextStyle: const TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w700,
@@ -593,10 +500,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                   children: [
                     Expanded(
                       child: _buildVibrantStatCard(
-                        title: 'Aduan Masuk',
-                        count: _totalLaporan,
-                        subtext: '$_laporanBaru Baru',
-                        icon: Icons.all_inbox_rounded,
+                        title: 'Total Warga',
+                        count: _totalWarga,
+                        subtext: 'Terdata',
+                        icon: Icons.people_alt_rounded,
                         isDark: isDark,
                         accentColor: _lightBlue,
                       ),
@@ -604,23 +511,23 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: _buildVibrantStatCard(
-                        title: 'Dalam Proses',
-                        count: _laporanDiproses,
-                        subtext: 'Ditangani',
-                        icon: Icons.hourglass_top_rounded,
+                        title: 'Wilayah RT',
+                        count: int.tryParse(_rt) ?? 2,
+                        subtext: 'RW $_rw',
+                        icon: Icons.location_on_rounded,
                         isDark: isDark,
-                        accentColor: const Color(0xFFF59E0B),
+                        accentColor: const Color(0xFF10B981),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: _buildVibrantStatCard(
-                        title: 'Tuntas Selesai',
-                        count: _laporanSelesai,
-                        subtext: 'Selesai',
-                        icon: Icons.task_alt_rounded,
+                        title: 'Layanan Aktif',
+                        count: 3,
+                        subtext: 'Modul Siap',
+                        icon: Icons.verified_user_rounded,
                         isDark: isDark,
-                        accentColor: const Color(0xFF10B981),
+                        accentColor: const Color(0xFF7C3AED),
                       ),
                     ),
                   ],
@@ -672,10 +579,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
 
               // 5. Distinctive High-Impact Action Tiles (Layanan Wilayah)
               Showcase(
-                key: _keyModulAduan,
-                title: 'Kelola Pengaduan Warga',
+                key: _keyModulDataWarga,
+                title: 'Buku Induk & Data Warga',
                 description:
-                    'Tindak lanjuti aspirasi warga, respon kendala fasilitas, dan pantau penyelesaian laporan masalah lingkungan.',
+                    'Akses database kependudukan warga RT/RW, data domisili, serta verifikasi status KTP warga setempat.',
                 titleTextStyle: const TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w700,
@@ -692,20 +599,21 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                 targetPadding: const EdgeInsets.all(4),
                 child: _buildFeatureActionTile(
                   isDark: isDark,
-                  icon: Icons.mark_chat_unread_rounded,
-                  title: 'Kelola Pengaduan Warga',
-                  subtitle:
-                      'Tindak lanjuti aspirasi & laporan masalah lingkungan',
-                  tag: 'Aduan & Respon',
+                  icon: Icons.badge_rounded,
+                  title: 'Buku Induk & Data Warga',
+                  subtitle: 'Database kependudukan, domisili, & verifikasi KYC',
+                  tag: 'Data Warga',
                   gradientColors: [
-                    const Color(0xFF2563EB),
-                    const Color(0xFF3B82F6),
+                    const Color(0xFF0284C7),
+                    const Color(0xFF06B6D4),
                   ],
-                  badge: _laporanBaru > 0 ? '$_laporanBaru Baru' : null,
+                  badge: null,
                   onTap: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (_) => const AdminReportPage()),
+                      MaterialPageRoute(
+                        builder: (_) => AdminWargaListPage(role: _role),
+                      ),
                     );
                   },
                 ),
@@ -776,52 +684,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                   );
                 },
               ),
-              const SizedBox(height: 8),
-
-              Showcase(
-                key: _keyModulDataWarga,
-                title: 'Buku Induk & Data Warga',
-                description:
-                    'Akses database kependudukan warga RT/RW, data domisili, serta verifikasi status KTP warga setempat.',
-                titleTextStyle: const TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF0F172A),
-                  letterSpacing: -0.2,
-                ),
-                descTextStyle: const TextStyle(
-                  fontSize: 12.0,
-                  fontWeight: FontWeight.w400,
-                  color: Color(0xFF475569),
-                  height: 1.35,
-                ),
-                targetBorderRadius: BorderRadius.circular(16),
-                targetPadding: const EdgeInsets.all(4),
-                child: _buildFeatureActionTile(
-                  isDark: isDark,
-                  icon: Icons.badge_rounded,
-                  title: 'Buku Induk & Data Warga',
-                  subtitle: 'Database kependudukan, domisili, & verifikasi KYC',
-                  tag: 'Data Warga',
-                  gradientColors: [
-                    const Color(0xFF0284C7),
-                    const Color(0xFF06B6D4),
-                  ],
-                  badge: null,
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => AdminWargaListPage(role: _role),
-                      ),
-                    );
-                  },
-                ),
-              ),
 
               const SizedBox(height: 18),
 
-              // 6. Aktivitas Aduan Terkini (Realtime Feed)
+              // 6. Panduan Pelindungan Data Kependudukan (Prinsip Keamanan)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
@@ -848,7 +714,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                         Row(
                           children: [
                             Icon(
-                              Icons.history_rounded,
+                              Icons.security_rounded,
                               size: 16,
                               color: isDark
                                   ? Colors.white70
@@ -856,7 +722,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              'Aktivitas Aduan Terkini',
+                              'Pelindungan Data Kependudukan',
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 13,
@@ -873,7 +739,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: _primaryBlue.withAlpha(isDark ? 35 : 15),
+                            color: const Color(0xFF10B981).withAlpha(isDark ? 35 : 15),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: const Row(
@@ -881,13 +747,13 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                             children: [
                               CircleAvatar(
                                 radius: 3,
-                                backgroundColor: _primaryBlue,
+                                backgroundColor: Color(0xFF10B981),
                               ),
                               SizedBox(width: 4),
                               Text(
-                                'Realtime',
+                                'Aman',
                                 style: TextStyle(
-                                  color: _primaryBlue,
+                                  color: Color(0xFF10B981),
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -897,33 +763,49 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    if (_laporanTerbaru.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        child: Center(
+                    const SizedBox(height: 10),
+                    Text(
+                      'Sesuai UU Pelindungan Data Pribadi (UU PDP No. 27/2022), data NIK, domisili, dan berkas identitas warga wajib dijaga kerahasiaannya dan hanya diverifikasi untuk keperluan administrasi resmi desa.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: isDark ? Colors.white70 : const Color(0xFF64748B),
+                        height: 1.4,
+                      ),
+                    ),
+                    const Divider(height: 18),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: _primaryBlue.withAlpha(isDark ? 35 : 12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.check_circle_outline_rounded,
+                            color: _primaryBlue,
+                            size: 15,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
+                              Text(
+                                'Verifikasi Berkas Warga RT/RW',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
                                   color: isDark
-                                      ? const Color(0xFF0F172A)
-                                      : const Color(0xFFF1F5F9),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  Icons.assignment_turned_in_outlined,
-                                  size: 22,
-                                  color: Colors.grey.shade400,
+                                      ? Colors.white
+                                      : const Color(0xFF1E293B),
                                 ),
                               ),
-                              const SizedBox(height: 8),
                               Text(
-                                'Semua aduan telah tertangani dengan baik',
+                                'Lakukan validasi keaslian data pada modul Buku Induk & Data Warga.',
                                 style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 10.5,
                                   color: isDark
                                       ? Colors.white60
                                       : const Color(0xFF64748B),
@@ -932,69 +814,8 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                             ],
                           ),
                         ),
-                      )
-                    else
-                      ..._laporanTerbaru.asMap().entries.map((entry) {
-                        final item = entry.value;
-                        final isLast = entry.key == _laporanTerbaru.length - 1;
-                        final status = item['status'] ?? 'Pending';
-
-                        return Column(
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(7),
-                                  decoration: BoxDecoration(
-                                    color: _primaryBlue.withAlpha(
-                                      isDark ? 35 : 12,
-                                    ),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Icon(
-                                    Icons.receipt_long_rounded,
-                                    color: _primaryBlue,
-                                    size: 15,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item['kategori'] ??
-                                            item['deskripsi'] ??
-                                            'Laporan Warga',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 12,
-                                          color: isDark
-                                              ? Colors.white
-                                              : const Color(0xFF1E293B),
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      Text(
-                                        'Pelapor: ${item['pelapor'] ?? 'Warga'} • $status',
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          color: isDark
-                                              ? Colors.white60
-                                              : const Color(0xFF64748B),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (!isLast) const Divider(height: 14),
-                          ],
-                        );
-                      }),
+                      ],
+                    ),
                   ],
                 ),
               ),

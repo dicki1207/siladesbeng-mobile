@@ -44,8 +44,10 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
   // ML Kit Face Detector with accurate mode & classification for liveness
   final FaceDetector _faceDetector = FaceDetector(
     options: FaceDetectorOptions(
-      enableContours: true,
-      enableLandmarks: true,
+      // Kontur dan landmark tidak dipakai logika liveness (hanya sudut kepala,
+      // probabilitas mata, dan bounding box) dan paling memberatkan di HP murah.
+      enableContours: false,
+      enableLandmarks: false,
       enableClassification: true,
       enableTracking: true,
       performanceMode: FaceDetectorMode.accurate,
@@ -64,20 +66,41 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
   int _livenessStep = 0;
   bool _isFaceInstructionSuccess = false;
 
-  // Consecutive frames needed to confirm dynamic motion
-  int _confirmationFrames = 0;
   int? _firstTurnSign; // Track direction of first head turn for opposite check
 
-  // Dynamic required frames per step — blink is very fast so 1 frame is enough
-  int get _requiredFramesForStep {
+  // Ambang mengikuti proposal (Bab 2.1): wajah lurus < 8 derajat (pitch & yaw),
+  // toleh > 12 derajat, kedip jika probabilitas mata < 0.45. Selisih 8 vs 12
+  // derajat menutup celah sehingga satu pose tidak bisa meloloskan dua tahap.
+  static const double _centerMaxAngle = 8.0;
+  static const double _rollMaxAngle = 15.0;
+  static const double _turnMinAngle = 12.0;
+  static const double _blinkThreshold = 0.45;
+  static const double _eyeOpenThreshold = 0.65;
+
+  // Kecepatan lolos diukur dengan WAKTU, bukan jumlah frame, agar perilakunya
+  // sama di HP cepat (frame rate tinggi) maupun HP lambat.
+  static const Duration _minStepDuration = Duration(milliseconds: 700);
+  static const Duration _stepTimeout = Duration(seconds: 25);
+  static const Duration _faceLostLimit = Duration(seconds: 3);
+
+  Duration get _holdDurationForStep {
     switch (_livenessStep) {
-      case 0: return 3;  // Center face — need stability
-      case 1: return 2;  // Turn head — moderate
-      case 2: return 2;  // Opposite turn — moderate
-      case 3: return 1;  // Blink — very fast (~150ms), 1 frame is enough
-      default: return 2;
+      case 0:
+        return const Duration(milliseconds: 600); // Wajah lurus harus stabil
+      case 1:
+      case 2:
+        return const Duration(milliseconds: 250); // Toleh harus bertahan
+      default:
+        return Duration.zero; // Kedip bersifat sesaat (transisi buka -> tutup)
     }
   }
+
+  DateTime _stepStartedAt = DateTime.now();
+  DateTime? _conditionSince;
+  DateTime? _faceLostSince;
+  bool _eyesSeenOpen = false;
+  double? _stepMetric; // Nilai ukur tahap (sudut puncak / probabilitas mata terendah)
+  final List<Map<String, dynamic>> _stepLog = [];
 
   // Real-time Guidance Warnings
   bool _faceDetected = false;
@@ -209,11 +232,13 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       _isRecording = true;
       _livenessStep = 0;
       _isFaceInstructionSuccess = false;
-      _confirmationFrames = 0;
       _firstTurnSign = null;
       _faceDetected = false;
       _facePositionWarning = null;
     });
+    _stepLog.clear();
+    _faceLostSince = null;
+    _beginStep();
 
     try {
       await _cameraController!.startImageStream((CameraImage image) {
@@ -246,6 +271,13 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
 
   void _processCameraImage(CameraImage image) async {
     try {
+      // Tahap yang terlalu lama dianggap gagal; ulangi dari awal.
+      if (_isRecording &&
+          !_isFaceInstructionSuccess &&
+          DateTime.now().difference(_stepStartedAt) > _stepTimeout) {
+        _restartLiveness('Waktu habis. Ulangi dari awal.');
+      }
+
       // ── Smart Brightness Check ──
       if (image.planes.isNotEmpty) {
         final Uint8List yPlane = image.planes[0].bytes;
@@ -299,29 +331,48 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       final faces = await _faceDetector.processImage(inputImage);
 
       if (mounted) {
+        final double minFaceSize = imageSize.width * 0.16;
+        final bigFaces = faces
+            .where((f) =>
+                f.boundingBox.width >= minFaceSize &&
+                f.boundingBox.height >= minFaceSize)
+            .toList();
+
         if (faces.isEmpty) {
-          setState(() {
-            _faceDetected = false;
-            _facePositionWarning = 'Posisikan wajah di dalam lingkaran';
-            _confirmationFrames = 0;
-          });
-        } else {
-          final face = faces.first;
-          final faceWidth = face.boundingBox.width;
-          final faceHeight = face.boundingBox.height;
-          final minFaceSize = imageSize.width * 0.16;
-
-          setState(() => _faceDetected = true);
-
-          if (faceWidth < minFaceSize || faceHeight < minFaceSize) {
+          _conditionSince = null;
+          _faceLostSince ??= DateTime.now();
+          if (_isRecording &&
+              _livenessStep > 0 &&
+              !_isFaceInstructionSuccess &&
+              DateTime.now().difference(_faceLostSince!) > _faceLostLimit) {
+            _restartLiveness('Wajah hilang terlalu lama. Ulangi dari awal.');
+          } else if (_faceDetected || _facePositionWarning == null) {
             setState(() {
-              _facePositionWarning = 'Dekatkan wajah ke kamera';
-              _confirmationFrames = 0;
+              _faceDetected = false;
+              _facePositionWarning = 'Posisikan wajah di dalam lingkaran';
             });
+          }
+        } else {
+          _faceLostSince = null;
+          if (!_faceDetected) setState(() => _faceDetected = true);
+
+          if (bigFaces.isEmpty) {
+            _conditionSince = null;
+            if (_facePositionWarning != 'Dekatkan wajah ke kamera') {
+              setState(() => _facePositionWarning = 'Dekatkan wajah ke kamera');
+            }
+          } else if (bigFaces.length > 1) {
+            _conditionSince = null;
+            const msg = 'Pastikan hanya satu wajah di dalam bingkai';
+            if (_facePositionWarning != msg) {
+              setState(() => _facePositionWarning = msg);
+            }
           } else {
-            setState(() => _facePositionWarning = null);
+            if (_facePositionWarning != null) {
+              setState(() => _facePositionWarning = null);
+            }
             if (_isRecording) {
-              _evaluateLiveness(face);
+              _evaluateLiveness(bigFaces.first);
             }
           }
         }
@@ -335,100 +386,138 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
     }
   }
 
+  void _beginStep() {
+    _stepStartedAt = DateTime.now();
+    _conditionSince = null;
+    _eyesSeenOpen = false;
+    _stepMetric = null;
+  }
+
+  void _restartLiveness(String message) {
+    if (!mounted) return;
+    setState(() {
+      _livenessStep = 0;
+      _isFaceInstructionSuccess = false;
+      _firstTurnSign = null;
+    });
+    _stepLog.clear();
+    _faceLostSince = null;
+    _beginStep();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+  }
+
   void _evaluateLiveness(Face face) {
     if (!_isRecording || _isFaceInstructionSuccess) return;
 
+    final now = DateTime.now();
+    final double? yaw = face.headEulerAngleY;
+    final double? pitch = face.headEulerAngleX;
+    final double? roll = face.headEulerAngleZ;
+
     bool conditionMet = false;
+    bool instant = false; // Gerakan sesaat (kedip) tidak memakai hold time
 
-    // ── STAGE 0: Posisikan Wajah (Hadap Depan / Center) ──
+    // Tahap 0: wajah lurus. Sudut null dianggap gagal (fail-closed).
     if (_livenessStep == 0) {
-      final double? headY = face.headEulerAngleY;
-      final double? headZ = face.headEulerAngleZ;
-      if (headY != null && headZ != null) {
-        // More tolerant: allow up to 15° tilt in both axes
-        if (headY.abs() < 15 && headZ.abs() < 15) {
-          conditionMet = true;
-        }
-      } else {
-        conditionMet = true;
+      if (yaw != null && pitch != null && roll != null) {
+        conditionMet = yaw.abs() < _centerMaxAngle &&
+            pitch.abs() < _centerMaxAngle &&
+            roll.abs() < _rollMaxAngle;
+        _stepMetric = math.max(yaw.abs(), pitch.abs());
       }
     }
-    // ── STAGE 1: Gerakkan Kepala ke Samping (First Turn — any direction) ──
+    // Tahap 1: toleh ke samping (arah bebas, arahnya dicatat).
     else if (_livenessStep == 1) {
-      final double? headY = face.headEulerAngleY;
-      if (headY != null && headY.abs() > 12) {
-        // Record which direction user turned first
-        _firstTurnSign = headY > 0 ? 1 : -1;
+      if (yaw != null && yaw.abs() > _turnMinAngle) {
         conditionMet = true;
+        _stepMetric = math.max(_stepMetric ?? 0, yaw.abs());
       }
     }
-    // ── STAGE 2: Gerakkan ke Arah Sebaliknya (Opposite direction) ──
+    // Tahap 2: toleh ke arah sebaliknya dari tahap 1.
     else if (_livenessStep == 2) {
-      final double? headY = face.headEulerAngleY;
-      if (headY != null && headY.abs() > 12) {
-        final int currentSign = headY > 0 ? 1 : -1;
-        // Must be opposite direction from stage 1
-        if (_firstTurnSign == null || currentSign != _firstTurnSign) {
+      if (yaw != null && yaw.abs() > _turnMinAngle && _firstTurnSign != null) {
+        final int currentSign = yaw > 0 ? 1 : -1;
+        if (currentSign != _firstTurnSign) {
           conditionMet = true;
+          _stepMetric = math.max(_stepMetric ?? 0, yaw.abs());
         }
       }
     }
-    // ── STAGE 3: Kedipkan Mata (Blink — more lenient threshold) ──
+    // Tahap 3: kedip = transisi mata terbuka -> tertutup (bukan sekadar tertutup),
+    // dengan wajah tetap menghadap depan.
     else if (_livenessStep == 3) {
-      final double? leftEye = face.leftEyeOpenProbability;
-      final double? rightEye = face.rightEyeOpenProbability;
-      if (leftEye != null && rightEye != null) {
-        // Average of both eyes, threshold 0.45 (was 0.32 — way too strict)
-        if ((leftEye + rightEye) / 2 < 0.45) {
+      final eyes = [face.leftEyeOpenProbability, face.rightEyeOpenProbability]
+          .whereType<double>()
+          .toList();
+      if (eyes.isNotEmpty && yaw != null && yaw.abs() < _turnMinAngle) {
+        final double avg = eyes.reduce((a, b) => a + b) / eyes.length;
+        if (avg > _eyeOpenThreshold) {
+          _eyesSeenOpen = true;
+        } else if (_eyesSeenOpen && avg < _blinkThreshold) {
           conditionMet = true;
+          instant = true;
+          _stepMetric = math.min(_stepMetric ?? avg, avg);
         }
-      } else if (leftEye != null && leftEye < 0.45) {
-        // Fallback: single eye detection
-        conditionMet = true;
-      } else if (rightEye != null && rightEye < 0.45) {
-        conditionMet = true;
       }
     }
 
-    if (conditionMet) {
-      _confirmationFrames++;
-      if (_confirmationFrames >= _requiredFramesForStep && !_isFaceInstructionSuccess) {
-        HapticFeedback.mediumImpact();
+    if (!conditionMet) {
+      _conditionSince = null;
+      return;
+    }
 
-        setState(() {
-          _isFaceInstructionSuccess = true;
-          _confirmationFrames = 0;
-        });
+    _conditionSince ??= now;
+    final Duration held = now.difference(_conditionSince!);
+    if (held < (instant ? Duration.zero : _holdDurationForStep)) return;
+    if (!instant && now.difference(_stepStartedAt) < _minStepDuration) return;
 
-        Future.delayed(const Duration(milliseconds: 950), () {
-          if (!mounted || !_isRecording) return;
+    _completeStep(yaw);
+  }
 
-          setState(() {
-            _isFaceInstructionSuccess = false;
-            _livenessStep++;
-            _confirmationFrames = 0;
-          });
+  void _completeStep(double? yaw) {
+    HapticFeedback.mediumImpact();
 
-          if (_livenessStep >= 4) {
-            _cameraController?.stopImageStream().then((_) async {
-              // Beri jeda agar hardware kamera benar-benar berhenti dari mode stream
-              // sebelum mengambil foto resolusi tinggi, mencegah CameraException di Android.
-              await Future.delayed(const Duration(milliseconds: 500));
-              String? imagePath;
-              try {
-                final file = await _cameraController?.takePicture();
-                imagePath = file?.path;
-              } catch (e) {
-                debugPrint("Gagal mengambil foto selfie: $e");
-              }
-              _finishVerification(imagePath);
-            });
+    if (_livenessStep == 1) {
+      _firstTurnSign = (yaw ?? 0) > 0 ? 1 : -1;
+    }
+    _stepLog.add({
+      'step': _livenessStep,
+      'duration_ms': DateTime.now().difference(_stepStartedAt).inMilliseconds,
+      'metric': _stepMetric == null
+          ? null
+          : double.parse(_stepMetric!.toStringAsFixed(2)),
+    });
+    _conditionSince = null;
+
+    setState(() => _isFaceInstructionSuccess = true);
+
+    Future.delayed(const Duration(milliseconds: 950), () {
+      if (!mounted || !_isRecording) return;
+
+      setState(() {
+        _isFaceInstructionSuccess = false;
+        _livenessStep++;
+      });
+      _beginStep();
+
+      if (_livenessStep >= 4) {
+        _cameraController?.stopImageStream().then((_) async {
+          // Beri jeda agar hardware kamera benar-benar berhenti dari mode stream
+          // sebelum mengambil foto resolusi tinggi, mencegah CameraException di Android.
+          await Future.delayed(const Duration(milliseconds: 500));
+          String? imagePath;
+          try {
+            final file = await _cameraController?.takePicture();
+            imagePath = file?.path;
+          } catch (e) {
+            debugPrint("Gagal mengambil foto selfie: $e");
           }
+          _finishVerification(imagePath);
         });
       }
-    } else {
-      _confirmationFrames = 0;
-    }
+    });
   }
 
   Future<void> _finishVerification(String? faceImagePath) async {
@@ -446,7 +535,7 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
           {
             'timestamp': DateTime.now().toIso8601String(),
             'status': 'liveness_passed',
-            'vendor': 'dukcapil_biometric_standard',
+            'steps': _stepLog,
           }
         ],
         faceImagePath: faceImagePath,
@@ -504,11 +593,9 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       case 0:
         return 'Tatap Lurus ke Depan';
       case 1:
-        return 'Tolehkan Kepala ke Kanan';
+        return 'Tolehkan Kepala ke Samping';
       case 2:
-        return _firstTurnSign == -1
-            ? 'Tolehkan Kepala ke Kanan'
-            : 'Tolehkan Kepala ke Kiri';
+        return 'Tolehkan ke Arah Sebaliknya';
       case 3:
         return 'Kedipkan Kedua Mata';
       default:
@@ -524,11 +611,9 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       case 0:
         return 'Pastikan wajah berada di tengah lingkaran';
       case 1:
-        return 'Tolehkan kepala perlahan ke arah kanan';
+        return 'Tolehkan kepala perlahan ke kiri atau kanan';
       case 2:
-        return _firstTurnSign == -1
-            ? 'Sekarang tolehkan kepala ke arah kanan'
-            : 'Sekarang tolehkan kepala ke arah kiri (sebaliknya)';
+        return 'Sekarang tolehkan kepala ke arah sebaliknya';
       case 3:
         return 'Kedipkan kedua mata Anda secara wajar';
       default:

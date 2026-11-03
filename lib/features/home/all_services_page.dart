@@ -10,6 +10,7 @@ import 'package:siladesbeng_mobile/features/rental/tool_package_booking_page.dar
 import 'package:siladesbeng_mobile/features/gas/gas_page.dart';
 import 'package:siladesbeng_mobile/features/rental/facility_rental_page.dart';
 import 'package:siladesbeng_mobile/features/rental/car_rental_page.dart';
+import 'package:siladesbeng_mobile/features/store/store_page.dart';
 
 class AllServicesPage extends StatefulWidget {
   final List<dynamic> initialServices;
@@ -109,7 +110,9 @@ class _AllServicesPageState extends State<AllServicesPage> {
           context,
           MaterialPageRoute(builder: (_) => const GasPage()),
         );
-      } else if (actionName == 'Sewa Mobil') {
+      } else if (actionName == 'Sewa Mobil' ||
+          actionName == 'Sewa Transportasi' ||
+          actionName == 'Penyewaan Transportasi') {
         Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const CarRentalPage()),
@@ -120,6 +123,13 @@ class _AllServicesPageState extends State<AllServicesPage> {
           MaterialPageRoute(
             builder: (_) => const FacilityRentalPage(initialTabIndex: 0),
           ),
+        );
+      } else if (actionName == 'Toko BUMDes' ||
+          actionName == 'Toko Daerah' ||
+          actionName == 'Pasar Daerah') {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const StorePage()),
         );
       }
     } else {
@@ -155,8 +165,8 @@ class _AllServicesPageState extends State<AllServicesPage> {
           actionName = 'Sewa Fasilitas';
         } else {
           typeColor = Colors.blue;
-          typeLabel = 'Mobil';
-          actionName = 'Sewa Mobil';
+          typeLabel = 'Transportasi';
+          actionName = 'Sewa Transportasi';
         }
         break;
       case 'fasilitas':

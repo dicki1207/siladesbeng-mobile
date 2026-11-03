@@ -619,11 +619,6 @@ class _GoogleCompleteProfileSheetState
 
                 SizedBox(height: 14.h),
 
-                // Form 1: Kabupaten Bengkalis (Terkunci / Locked)
-                _buildLockedKabupatenField(isDark),
-
-                SizedBox(height: 12.h),
-
                 // Form 2 & 3: Kecamatan dan Desa
                 if (_isLoadingRegions)
                   Container(
@@ -862,60 +857,6 @@ class _GoogleCompleteProfileSheetState
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildLockedKabupatenField(bool isDark) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Kabupaten',
-          style: TextStyle(
-            fontSize: 12.sp,
-            fontWeight: FontWeight.w700,
-            color: isDark ? Colors.white70 : const Color(0xFF334155),
-          ),
-        ),
-        SizedBox(height: 6.h),
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
-          decoration: BoxDecoration(
-            color: isDark
-                ? const Color(0xFF0F172A).withAlpha(120)
-                : const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(14.r),
-            border: Border.all(
-              color: isDark ? Colors.white10 : const Color(0xFFE2E8F0),
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                Icons.account_balance_outlined,
-                size: 19.sp,
-                color: isDark ? Colors.white38 : Colors.grey.shade500,
-              ),
-              SizedBox(width: 10.w),
-              Expanded(
-                child: Text(
-                  'Kabupaten Bengkalis',
-                  style: TextStyle(
-                    fontSize: 13.5.sp,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white60 : const Color(0xFF334155),
-                  ),
-                ),
-              ),
-              Icon(
-                Icons.lock_outline_rounded,
-                size: 17.sp,
-                color: isDark ? Colors.white30 : Colors.grey.shade400,
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 

@@ -45,6 +45,10 @@ class _RegisterPageState extends State<RegisterPage> {
         if (mounted) {
           setState(() {
             _kecamatanList = data['data'];
+            if (_kecamatanList.isNotEmpty) {
+              _selectedKecamatanId = _kecamatanList.first['id'].toString();
+              _desaList = _kecamatanList.first['children'] ?? [];
+            }
           });
         }
       }
@@ -252,51 +256,6 @@ class _RegisterPageState extends State<RegisterPage> {
               labelText: 'Nomor Telepon',
               icon: Icons.phone_android_outlined,
               keyboardType: TextInputType.phone,
-            ),
-
-            // Form Kabupaten Terkunci (Sesuai dengan Web Backend)
-            Container(
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? Colors.white.withAlpha(10)
-                    : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(15),
-                border: Border.all(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white12
-                      : const Color(0xFFE2E8F0),
-                ),
-              ),
-              child: TextFormField(
-                initialValue: 'Kabupaten Bengkalis',
-                enabled: false,
-                style: TextStyle(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white70
-                      : const Color(0xFF334155),
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14.5,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Kabupaten',
-                  labelStyle: TextStyle(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? Colors.white54
-                        : Colors.blueGrey,
-                  ),
-                  border: InputBorder.none,
-                  prefixIcon: const Icon(Icons.account_balance_outlined, color: Colors.blueGrey),
-                  suffixIcon: const Padding(
-                    padding: EdgeInsets.only(right: 16.0),
-                    child: Icon(Icons.lock_outline_rounded, color: Colors.grey, size: 20),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 15,
-                  ),
-                ),
-              ),
             ),
 
             if (_isLoadingRegions)

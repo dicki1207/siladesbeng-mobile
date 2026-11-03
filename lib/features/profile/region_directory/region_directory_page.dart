@@ -55,9 +55,10 @@ class _RegionDirectoryPageState extends State<RegionDirectoryPage> {
       if (widget.initialRegionId != null) {
         _findAndSelectRegion(widget.initialRegionId!);
       } else {
-        // Default ke Kabupaten Bengkalis
-        if (_kabupaten != null && _kabupaten!['id'] != null) {
-          _fetchProfile(_kabupaten!['id']);
+        // Default ke Kecamatan Bengkalis (Scope Kecamatan)
+        if (_kecamatans.isNotEmpty) {
+          _selectedKecamatan = _kecamatans.first;
+          _fetchProfile(_kecamatans.first['id']);
         }
       }
     } else {
@@ -69,11 +70,6 @@ class _RegionDirectoryPageState extends State<RegionDirectoryPage> {
   }
 
   void _findAndSelectRegion(int targetId) {
-    if (_kabupaten != null && _kabupaten!['id'] == targetId) {
-      _resetToKabupaten();
-      return;
-    }
-
     for (var kec in _kecamatans) {
       if (kec['id'] == targetId) {
         setState(() {
@@ -139,19 +135,19 @@ class _RegionDirectoryPageState extends State<RegionDirectoryPage> {
     }
   }
 
-  void _resetToKabupaten() {
+  void _resetToKecamatan() {
     setState(() {
-      _selectedKecamatan = null;
+      _selectedKecamatan = _kecamatans.isNotEmpty ? _kecamatans.first : null;
       _selectedDesa = null;
     });
-    if (_kabupaten != null && _kabupaten!['id'] != null) {
-      _fetchProfile(_kabupaten!['id']);
+    if (_selectedKecamatan != null && _selectedKecamatan!['id'] != null) {
+      _fetchProfile(_selectedKecamatan!['id']);
     }
   }
 
   void _onKecamatanChanged(Map<String, dynamic>? newKec) {
     if (newKec == null) {
-      _resetToKabupaten();
+      _resetToKecamatan();
       return;
     }
     setState(() {
@@ -269,7 +265,7 @@ class _RegionDirectoryPageState extends State<RegionDirectoryPage> {
 
   /// Widget Filter Wilayah Modern (Full Width Stacked Cards & Bottom Sheet Picker)
   Widget _buildFilterSection(bool isDark, Color primaryBlue) {
-    final isKabupatenActive = _selectedKecamatan == null && _selectedDesa == null;
+    final isDesaSelected = _selectedDesa != null;
 
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
@@ -303,9 +299,9 @@ class _RegionDirectoryPageState extends State<RegionDirectoryPage> {
                   ),
                 ],
               ),
-              if (!isKabupatenActive)
+              if (isDesaSelected)
                 InkWell(
-                  onTap: _resetToKabupaten,
+                  onTap: _resetToKecamatan,
                   borderRadius: BorderRadius.circular(20.r),
                   child: Container(
                     padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
@@ -319,7 +315,7 @@ class _RegionDirectoryPageState extends State<RegionDirectoryPage> {
                         Icon(Icons.restart_alt_rounded, size: 14.sp, color: primaryBlue),
                         SizedBox(width: 4.w),
                         Text(
-                          'Tingkat Kabupaten',
+                          'Tingkat Kecamatan',
                           style: GoogleFonts.inter(
                             fontSize: 11.5.sp,
                             fontWeight: FontWeight.w700,
@@ -572,45 +568,6 @@ class _RegionDirectoryPageState extends State<RegionDirectoryPage> {
                     child: ListView(
                       padding: EdgeInsets.symmetric(horizontal: 16.w),
                       children: [
-                        if (query.isEmpty || 'kabupaten bengkalis'.contains(query.toLowerCase()))
-                          ListTile(
-                            contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 2.h),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
-                            tileColor: _selectedKecamatan == null
-                                ? primaryBlue.withAlpha(isDark ? 40 : 20)
-                                : Colors.transparent,
-                            leading: Container(
-                              padding: EdgeInsets.all(8.w),
-                              decoration: BoxDecoration(
-                                color: primaryBlue.withAlpha(25),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(Icons.apartment_rounded, color: primaryBlue, size: 20.sp),
-                            ),
-                            title: Text(
-                              '🏛️ Tingkat Kabupaten Bengkalis',
-                              style: GoogleFonts.inter(
-                                fontSize: 13.5.sp,
-                                fontWeight: FontWeight.w700,
-                                color: _selectedKecamatan == null ? primaryBlue : (isDark ? Colors.white : const Color(0xFF1E293B)),
-                              ),
-                            ),
-                            subtitle: Text(
-                              'Pemerintah Kabupaten Bengkalis',
-                              style: GoogleFonts.inter(
-                                fontSize: 11.5.sp,
-                                color: isDark ? Colors.white54 : const Color(0xFF64748B),
-                              ),
-                            ),
-                            trailing: _selectedKecamatan == null
-                                ? Icon(Icons.check_circle_rounded, color: primaryBlue, size: 20.sp)
-                                : null,
-                            onTap: () {
-                              Navigator.pop(context);
-                              _resetToKabupaten();
-                            },
-                          ),
-                        if (query.isEmpty) Divider(height: 16.h, color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
                         ...filtered.map((kec) {
                           final isSelected = _selectedKecamatan != null && _selectedKecamatan!['id'] == kec['id'];
                           final desas = (kec['desas'] as List<dynamic>?) ?? [];

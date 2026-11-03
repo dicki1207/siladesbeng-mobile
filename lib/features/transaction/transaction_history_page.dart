@@ -120,7 +120,6 @@ class TransactionHistoryPageState extends State<TransactionHistoryPage> {
     'Pesanan Gas',
     'Sewa Kendaraan',
     'Fasilitas',
-    'Laporan Warga',
   ];
 
   final List<String> _statuses = [
@@ -1047,7 +1046,7 @@ class TransactionHistoryPageState extends State<TransactionHistoryPage> {
             ),
             SizedBox(height: 6.h),
             Text(
-              'Riwayat pesanan dan laporan Anda akan muncul di sini.',
+              'Riwayat pesanan layanan Anda akan muncul di sini.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: isDark ? Colors.white38 : Colors.grey[500],
