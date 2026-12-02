@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:animated_text_kit/animated_text_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:http/http.dart' as http;
@@ -20,7 +19,6 @@ import 'package:siladesbeng_mobile/features/news/news_detail_page.dart';
 import 'package:siladesbeng_mobile/features/home/search_page.dart';
 import 'package:siladesbeng_mobile/features/assistant/assistant_page.dart';
 import 'package:siladesbeng_mobile/widgets/premium_header.dart';
-import 'package:siladesbeng_mobile/features/store/store_page.dart';
 import 'package:siladesbeng_mobile/core/api_config.dart';
 import 'package:siladesbeng_mobile/features/home/all_services_page.dart';
 
@@ -50,6 +48,7 @@ class _HomePageState extends State<HomePage> {
   List<dynamic> _banners = [];
   // URL banner yang gambarnya gagal dimuat -> slide-nya dibuang dari carousel
   final Set<String> _failedBannerUrls = {};
+  int _currentBannerIndex = 0;
   List<dynamic> _announcements = [];
   List<dynamic> _unitPelayanan = [];
   bool _isUnitPelayananExpanded = false;
@@ -161,12 +160,6 @@ class _HomePageState extends State<HomePage> {
   List<Map<String, String>> _getDefaultUnitPelayanan() {
     return [
       {
-        'action': 'Toko Daerah',
-        'imageUrl': 'assets/images/PasarDaerah.png',
-        'color': 'teal',
-        'title': 'Pasar Daerah',
-      },
-      {
         'action': 'Sewa Transportasi',
         'imageUrl': 'assets/images/mobil.png',
         'color': 'blue',
@@ -177,12 +170,6 @@ class _HomePageState extends State<HomePage> {
         'imageUrl': 'assets/images/F1.png',
         'color': 'orange',
         'title': 'Penyewaan Alat',
-      },
-      {
-        'action': 'Toko Daerah',
-        'imageUrl': 'assets/images/PasarDaerah.png',
-        'color': 'teal',
-        'title': 'Pasar Daerah',
       },
       {
         'action': 'Beli Gas',
@@ -292,20 +279,40 @@ class _HomePageState extends State<HomePage> {
         }
       }).catchError((_) {});
 
-      // 2. Fetch Announcements
-      final fAnnouncements = http.get(Uri.parse('${ApiConfig.baseUrl}/api/announcements')).then((res) {
+      // 2. Fetch Announcements (with auth headers so visibleTo() returns user's regional announcements)
+      final fAnnouncements = http.get(
+        Uri.parse('${ApiConfig.baseUrl}/api/announcements'),
+        headers: headers,
+      ).then((res) {
         if (res.statusCode == 200 && res.body.trim().startsWith('{')) {
           final List data = json.decode(res.body)['data'] ?? [];
           if (data.isNotEmpty) {
             newAnnouncements = data.map((item) {
-              if (item is Map<String, dynamic> && item['image'] != null) {
-                String img = item['image'].toString();
-                img = img.replaceFirst('http://siladesbeng', 'https://siladesbeng');
-                img = img.replaceAll('http://localhost:8000', ApiConfig.baseUrl);
-                img = img.replaceAll('http://localhost', ApiConfig.baseUrl);
-                img = img.replaceAll('http://127.0.0.1:8000', ApiConfig.baseUrl);
-                img = img.replaceAll('http://127.0.0.1', ApiConfig.baseUrl);
-                item['image'] = img;
+              if (item is Map<String, dynamic>) {
+                List<String> normImgs = [];
+                if (item['images'] is List) {
+                  for (final raw in (item['images'] as List)) {
+                    String u = raw.toString();
+                    u = u.replaceFirst('http://siladesbeng', 'https://siladesbeng');
+                    u = u.replaceAll('http://localhost:8000', ApiConfig.baseUrl);
+                    u = u.replaceAll('http://localhost', ApiConfig.baseUrl);
+                    u = u.replaceAll('http://127.0.0.1:8000', ApiConfig.baseUrl);
+                    u = u.replaceAll('http://127.0.0.1', ApiConfig.baseUrl);
+                    if (u.isNotEmpty) normImgs.add(u);
+                  }
+                  item['images'] = normImgs;
+                }
+                if (item['image'] != null && item['image'].toString().trim().isNotEmpty) {
+                  String img = item['image'].toString();
+                  img = img.replaceFirst('http://siladesbeng', 'https://siladesbeng');
+                  img = img.replaceAll('http://localhost:8000', ApiConfig.baseUrl);
+                  img = img.replaceAll('http://localhost', ApiConfig.baseUrl);
+                  img = img.replaceAll('http://127.0.0.1:8000', ApiConfig.baseUrl);
+                  img = img.replaceAll('http://127.0.0.1', ApiConfig.baseUrl);
+                  item['image'] = img;
+                } else if (normImgs.isNotEmpty) {
+                  item['image'] = normImgs.first;
+                }
               }
               return item;
             }).toList();
@@ -319,7 +326,18 @@ class _HomePageState extends State<HomePage> {
       final fServices = http.get(Uri.parse('${ApiConfig.baseUrl}/api/services')).then((res) {
         if (res.statusCode == 200 && res.body.trim().startsWith('{')) {
           final List rawServices = json.decode(res.body)['data'] ?? [];
-          newAvailableServices = rawServices.map((item) {
+          newAvailableServices = rawServices.where((item) {
+            if (item is! Map) return false;
+            final name = (item['name'] ?? '').toString().toLowerCase();
+            final type = (item['type'] ?? '').toString().toLowerCase();
+            if (name.contains('pasar') || name.contains('toko') || name.contains('lapor') || name.contains('ambulan')) {
+              return false;
+            }
+            if (type.contains('pasar') || type.contains('toko') || type.contains('lapor') || type.contains('ambulan')) {
+              return false;
+            }
+            return true;
+          }).map((item) {
             if (item is Map<String, dynamic> && item['image'] != null) {
               String img = item['image'].toString();
               img = img.replaceFirst('http://siladesbeng', 'https://siladesbeng');
@@ -337,7 +355,19 @@ class _HomePageState extends State<HomePage> {
       // 4. Fetch Unit Pelayanan
       final fUnitPelayanan = http.get(Uri.parse('${ApiConfig.baseUrl}/api/unit-pelayanan'), headers: headers).then((res) {
         if (res.statusCode == 200 && res.body.trim().startsWith('{')) {
-          final List data = json.decode(res.body)['data'] ?? [];
+          final List data = (json.decode(res.body)['data'] ?? []).where((item) {
+            if (item is! Map) return false;
+            final title = (item['title'] ?? '').toString().toLowerCase();
+            final action = (item['action'] ?? '').toString().toLowerCase();
+            return !title.contains('pasar') &&
+                !title.contains('toko') &&
+                !title.contains('lapor') &&
+                !title.contains('ambulan') &&
+                !action.contains('pasar') &&
+                !action.contains('toko') &&
+                !action.contains('lapor') &&
+                !action.contains('ambulan');
+          }).toList();
           newUnitPelayanan = data.length >= 4 ? data : _getDefaultUnitPelayanan();
         } else {
           newUnitPelayanan = _getDefaultUnitPelayanan();
@@ -349,7 +379,14 @@ class _HomePageState extends State<HomePage> {
         if (res.statusCode == 200 && res.body.trim().startsWith('{')) {
           final Map<String, dynamic> data = json.decode(res.body);
           if (data['status'] == 'success') {
-            newPopularItems = List<Map<String, dynamic>>.from(data['data']);
+            newPopularItems = List<Map<String, dynamic>>.from(data['data']).where((item) {
+              final type = (item['type'] ?? '').toString().toLowerCase();
+              final cat = (item['category'] ?? '').toString().toLowerCase();
+              return !type.contains('pasar') &&
+                  !cat.contains('pasar') &&
+                  !type.contains('lapor') &&
+                  !cat.contains('ambulan');
+            }).toList();
           }
         }
       }).catchError((_) { newPopularItems = []; });
@@ -381,18 +418,6 @@ class _HomePageState extends State<HomePage> {
     final isBlocked = prefs.getBool('is_blocked') ?? false;
 
     if (!mounted) return;
-
-    // Akses publik untuk Pasar Daerah (Toko BUMDes / Toko Daerah)
-    if (actionName == 'Toko BUMDes' ||
-        actionName == 'Toko Daerah' ||
-        actionName == 'Pasar Daerah' ||
-        actionName == 'Beli Produk') {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const StorePage()),
-      );
-      return;
-    }
 
     if (token != null && token.isNotEmpty) {
       if (isBlocked) {
@@ -521,8 +546,8 @@ class _HomePageState extends State<HomePage> {
         builder: (context, constraints) {
           if (_assistantPos.value.dx == -1) {
             _assistantPos.value = Offset(
-              constraints.maxWidth - 100, // default right side
-              constraints.maxHeight - 180, // Keep above bottom nav
+              constraints.maxWidth - 68, // pojok kanan rapi tanpa menutup kartu
+              constraints.maxHeight - 120, // tepat di atas bottom nav
             );
           }
           return Stack(
@@ -577,8 +602,8 @@ class _HomePageState extends State<HomePage> {
                         double newY = cur.dy + details.delta.dy;
 
                         // Clamp to screen bounds
-                        newX = newX.clamp(0.0, constraints.maxWidth - 60);
-                        newY = newY.clamp(0.0, constraints.maxHeight - 180);
+                        newX = newX.clamp(8.0, constraints.maxWidth - 62);
+                        newY = newY.clamp(8.0, constraints.maxHeight - 120);
 
                         _assistantPos.value = Offset(newX, newY);
                       },
@@ -593,55 +618,21 @@ class _HomePageState extends State<HomePage> {
                       child: Stack(
                         clipBehavior: Clip.none,
                         children: [
-                          // Text Bubble outside the icon bounds
-                          Positioned(
-                            bottom: 65.h,
-                            right: (pos.dx > constraints.maxWidth / 2)
-                                ? 0
-                                : null,
-                            left: (pos.dx <= constraints.maxWidth / 2)
-                                ? 0
-                                : null,
-                            child: Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 12.w,
-                                vertical: 6.h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.blueAccent,
-                                borderRadius: BorderRadius.circular(15.r),
-                              ),
-                              child: DefaultTextStyle(
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12.sp,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                                child: AnimatedTextKit(
-                                  animatedTexts: [
-                                    TypewriterAnimatedText(
-                                      'Tanya Asisten',
-                                      speed: const Duration(milliseconds: 100),
-                                    ),
-                                  ],
-                                  repeatForever: true,
-                                  pause: const Duration(milliseconds: 2000),
-                                  displayFullTextOnTap: true,
-                                  stopPauseOnTap: true,
-                                ),
-                              ),
-                            ),
-                          ),
-                          // Icon Stack
+                          // Tombol bulat ringkas Asisten AI agar tidak menutupi kartu produk
                           Container(
-                            padding: EdgeInsets.all(4.w),
-                            decoration: const BoxDecoration(
+                            padding: EdgeInsets.all(3.w),
+                            decoration: BoxDecoration(
                               color: Colors.white,
                               shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0xFF2563EB).withValues(alpha: 0.25),
+                                width: 1.5,
+                              ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black12,
-                                  blurRadius: 10,
+                                  color: const Color(0xFF1D4ED8).withValues(alpha: 0.18),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
                                 ),
                               ],
                             ),
@@ -649,16 +640,37 @@ class _HomePageState extends State<HomePage> {
                               child: CachedNetworkImage(
                                 imageUrl: '${ApiConfig.baseUrl}/User/img/logo/logocb.webp',
                                 cacheManager: CustomCacheManager(),
-                                width: 50,
-                                height: 50,
+                                width: 46,
+                                height: 46,
                                 fit: BoxFit.cover,
-                                memCacheWidth: 500,
+                                memCacheWidth: 256,
                                 httpHeaders: const {
                                   'Referer': 'https://siladesbeng.inovasia.site/',
                                   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
                                 },
                                 placeholder: (ctx, url) => Container(color: Colors.grey[200]),
-                                errorWidget: (ctx, url, err) => const Icon(Icons.broken_image, color: Colors.grey),
+                                errorWidget: (ctx, url, err) => const Icon(Icons.smart_toy_rounded, color: Color(0xFF2563EB)),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            bottom: -4,
+                            right: -2,
+                            child: Container(
+                              padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF2563EB),
+                                borderRadius: BorderRadius.circular(8.r),
+                                border: Border.all(color: Colors.white, width: 1.2),
+                              ),
+                              child: Text(
+                                'AI',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 8.5.sp,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.3,
+                                ),
                               ),
                             ),
                           ),
@@ -875,74 +887,134 @@ class _HomePageState extends State<HomePage> {
 
     if (urls.isEmpty) return _buildBannerFallback();
 
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final double cardWidth = (screenWidth * 0.94) - 8.w;
+    // Sesuaikan proporsi tinggi banner dengan rasio asli aset server (1920x550 = 3.49:1)
+    // agar seluruh objek dan teks tampil utuh 100% tanpa terpotong kiri-kanan.
+    final double bannerHeight = (cardWidth / 3.49).clamp(98.0, 160.0);
+    final int activeIndex =
+        _currentBannerIndex >= urls.length ? 0 : _currentBannerIndex;
+
     return Container(
-      margin: EdgeInsets.only(top: 10.h, bottom: 6.h),
-      child: CarouselSlider(
-        options: CarouselOptions(
-          height: 168.0,
-          autoPlay: urls.length > 1,
-          autoPlayInterval: const Duration(seconds: 4),
-          autoPlayAnimationDuration: const Duration(milliseconds: 800),
-          autoPlayCurve: Curves.fastOutSlowIn,
-          enlargeCenterPage: true,
-          enlargeFactor: 0.18,
-          viewportFraction: 0.94,
-        ),
-        items: urls.map((imageUrl) {
-          return Builder(
-            builder: (BuildContext context) {
-              return Container(
-                width: MediaQuery.of(context).size.width,
-                margin: EdgeInsets.symmetric(horizontal: 4.0.w),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20.r),
-                  color: Colors.grey.withAlpha(25),
-                  border: Border.all(color: Colors.grey.withAlpha(40), width: 0.8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withAlpha(15),
-                      blurRadius: 12,
-                      offset: const Offset(0, 5),
+      margin: EdgeInsets.only(top: 10.h, bottom: 4.h),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CarouselSlider(
+            options: CarouselOptions(
+              height: bannerHeight,
+              autoPlay: urls.length > 1,
+              autoPlayInterval: const Duration(seconds: 4),
+              autoPlayAnimationDuration: const Duration(milliseconds: 700),
+              autoPlayCurve: Curves.fastOutSlowIn,
+              enlargeCenterPage: true,
+              enlargeFactor: 0.12,
+              viewportFraction: 0.94,
+              onPageChanged: (index, _) {
+                if (mounted && _currentBannerIndex != index) {
+                  setState(() => _currentBannerIndex = index);
+                }
+              },
+            ),
+            items: urls.map((imageUrl) {
+              return Builder(
+                builder: (BuildContext context) {
+                  return Container(
+                    width: screenWidth,
+                    margin: EdgeInsets.symmetric(horizontal: 4.0.w),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16.r),
+                      color: isDark
+                          ? const Color(0xFF1E293B)
+                          : const Color(0xFFE0F2FE),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : const Color(0xFFBAE6FD),
+                        width: 0.9,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: isDark ? 0.22 : 0.07,
+                          ),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20.r),
-                  child: CachedNetworkImage(
-                    imageUrl: imageUrl,
-                    cacheManager: CustomCacheManager(),
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    height: double.infinity,
-                    memCacheWidth: 500,
-                    httpHeaders: const {
-                      'Referer': 'https://siladesbeng.inovasia.site/',
-                      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-                    },
-                    placeholder: (ctx, url) =>
-                        Container(color: Colors.grey[200]),
-                    errorWidget: (ctx, url, err) {
-                      // Gambarnya tidak ada di server — buang slide-nya,
-                      // jangan pajang ikon rusak
-                      _markBannerFailed(url);
-                      return Container(color: Colors.grey[200]);
-                    },
-                  ),
-                ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(15.r),
+                      child: CachedNetworkImage(
+                        imageUrl: imageUrl,
+                        cacheManager: CustomCacheManager(),
+                        fit: BoxFit.contain,
+                        width: double.infinity,
+                        height: double.infinity,
+                        memCacheWidth: 1080,
+                        httpHeaders: const {
+                          'Referer': 'https://siladesbeng.inovasia.site/',
+                          'User-Agent':
+                              'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+                        },
+                        placeholder: (ctx, url) => Container(
+                          color: isDark
+                              ? const Color(0xFF1E293B)
+                              : const Color(0xFFE0F2FE),
+                        ),
+                        errorWidget: (ctx, url, err) {
+                          // Gambarnya tidak ada di server — buang slide-nya,
+                          // jangan pajang ikon rusak
+                          _markBannerFailed(url);
+                          return Container(
+                            color: isDark
+                                ? const Color(0xFF1E293B)
+                                : const Color(0xFFE0F2FE),
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                },
               );
-            },
-          );
-        }).toList(),
+            }).toList(),
+          ),
+          if (urls.length > 1) ...[
+            SizedBox(height: 8.h),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(urls.length, (i) {
+                final bool isActive = i == activeIndex;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  margin: EdgeInsets.symmetric(horizontal: 3.w),
+                  width: isActive ? 18.w : 6.w,
+                  height: 6.h,
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? Theme.of(context).primaryColor
+                        : (isDark
+                              ? Colors.white24
+                              : const Color(0xFFCBD5E1)),
+                    borderRadius: BorderRadius.circular(4.r),
+                  ),
+                );
+              }),
+            ),
+          ],
+        ],
       ),
     );
   }
 
   Widget _buildBannerFallback() {
     return Container(
-      height: 168.0,
-      margin: EdgeInsets.only(top: 10.h, bottom: 6.h, left: 8.w, right: 8.w),
+      height: 112.0,
+      margin: EdgeInsets.only(top: 10.h, bottom: 6.h, left: 16.w, right: 16.w),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20.r),
+        borderRadius: BorderRadius.circular(16.r),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -973,7 +1045,7 @@ class _HomePageState extends State<HomePage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Siladesbeng',
+                  'SegiDaerah',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 15.sp,
@@ -1005,7 +1077,7 @@ class _HomePageState extends State<HomePage> {
       descTextStyle: TextStyle(fontSize: 12.0.sp, fontWeight: FontWeight.w400, color: Color(0xFF475569), height: 1.35),
       key: _keySearch,
       title: 'Pencarian Cepat',
-      description: 'Ketik nama layanan desa, barang Pasar Daerah, atau kabar desa untuk mencari langsung.',
+      description: 'Ketik nama layanan desa, sewa alat, gas LPG, atau kabar desa untuk mencari langsung.',
       targetBorderRadius: BorderRadius.circular(20.r),
       child: Container(
         height: 38,
@@ -1022,7 +1094,7 @@ class _HomePageState extends State<HomePage> {
             _performSearch(value);
           },
           decoration: InputDecoration(
-            hintText: 'Cari layanan desa, pasar, kabar...',
+            hintText: 'Cari layanan desa, gas, kabar...',
             hintStyle: TextStyle(
               color: Colors.white.withAlpha(180),
               fontSize: 12.sp,
@@ -1095,7 +1167,7 @@ class _HomePageState extends State<HomePage> {
       descTextStyle: TextStyle(fontSize: 12.0.sp, fontWeight: FontWeight.w400, color: Color(0xFF475569), height: 1.35),
       key: _keyUnitPelayanan,
       title: 'Layanan Daerah & BUMDes',
-      description: 'Pusat layanan digital: Belanja Pasar Daerah, isi ulang Gas LPG, hingga sewa alat dan transportasi di Kecamatan Bengkalis.',
+      description: 'Pusat layanan digital: Isi ulang Gas LPG, sewa alat, transportasi, hingga fasilitas umum di Kecamatan Bengkalis.',
       targetBorderRadius: BorderRadius.circular(20.r),
       child: Container(
         margin: EdgeInsets.only(
@@ -1106,16 +1178,20 @@ class _HomePageState extends State<HomePage> {
         children: [
           Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: 24.w,
-            ), // Samakan margin dengan elemen lain
+              horizontal: 20.w,
+            ), // Samakan margin horizontal dengan seluruh seksi Beranda
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
                   'Unit Pelayanan',
                   style: Theme.of(context).textTheme.titleLarge!.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).primaryColor,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white
+                        : const Color(0xFF0F172A),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 17.5.sp,
+                    letterSpacing: -0.3,
                   ),
                 ),
                 if (_unitPelayanan.length > 4)
@@ -1226,21 +1302,14 @@ class _HomePageState extends State<HomePage> {
     final titleLower = (item['title'] ?? '')
         .toString()
         .toLowerCase();
-    if (titleLower.contains('pasar') ||
-        titleLower.contains('toko') ||
-        imgPath.contains('PasarDaerah')) {
-      fallbackAsset = 'assets/images/PasarDaerah.png';
-    } else if (titleLower.contains('gas') ||
+    if (titleLower.contains('gas') ||
         imgPath.contains('F2')) {
       fallbackAsset = 'assets/images/F2.png';
-    } else if (titleLower.contains('lapor') ||
-        imgPath.contains('lapor')) {
-      fallbackAsset = 'assets/images/lapor.png';
     } else if (titleLower.contains('alat') ||
         imgPath.contains('F1')) {
       fallbackAsset = 'assets/images/F1.png';
-    } else if (titleLower.contains('ambulans') ||
-        titleLower.contains('mobil') ||
+    } else if (titleLower.contains('mobil') ||
+        titleLower.contains('transportasi') ||
         imgPath.contains('mobil')) {
       fallbackAsset = 'assets/images/mobil.png';
     } else if (titleLower.contains('fasilitas') ||
@@ -1324,7 +1393,6 @@ class _HomePageState extends State<HomePage> {
             if (sel.contains('transportasi') || sel.contains('kendaraan') || sel.contains('mobil')) {
               return cat.contains('transportasi') || cat.contains('mobil');
             }
-            if (sel.contains('pasar')) return cat.contains('pasar');
             return true;
           }).toList();
 
@@ -1333,7 +1401,6 @@ class _HomePageState extends State<HomePage> {
       'Penjualan Gas',
       'Penyewaan Alat',
       'Penyewaan Transportasi',
-      'Pasar Daerah',
     ];
 
     return Container(
@@ -1346,7 +1413,7 @@ class _HomePageState extends State<HomePage> {
             padding: EdgeInsets.symmetric(horizontal: 20.w),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
                   child: Column(
@@ -1355,15 +1422,19 @@ class _HomePageState extends State<HomePage> {
                       Text(
                         'Rekomendasi Produk',
                         style: Theme.of(context).textTheme.titleLarge!.copyWith(
-                              color: Theme.of(context).textTheme.titleLarge?.color ?? const Color(0xFF1E293B),
+                              color: Theme.of(context).brightness == Brightness.dark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
                               fontWeight: FontWeight.w800,
-                              fontSize: 18.sp,
+                              fontSize: 17.5.sp,
                               letterSpacing: -0.3,
                             ),
                       ),
                       SizedBox(height: 2.h),
                       Text(
                         'Ketersediaan resmi terdekat di wilayah Anda',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: Theme.of(context).brightness == Brightness.dark
                               ? Colors.white60
@@ -1374,6 +1445,7 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                 ),
+                SizedBox(width: 10.w),
                 GestureDetector(
                   onTap: () {
                     Navigator.push(
@@ -1383,15 +1455,33 @@ class _HomePageState extends State<HomePage> {
                       ),
                     );
                   },
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: 2.h),
-                    child: Text(
-                      'Lihat Semua',
-                      style: TextStyle(
-                        color: Theme.of(context).primaryColor,
-                        fontSize: 12.5.sp,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 11.w,
+                      vertical: 5.h,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).primaryColor.withAlpha(20),
+                      borderRadius: BorderRadius.circular(20.r),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Lihat Semua',
+                          style: TextStyle(
+                            color: Theme.of(context).primaryColor,
+                            fontSize: 11.5.sp,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(width: 3.w),
+                        Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          size: 10.sp,
+                          color: Theme.of(context).primaryColor,
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1484,7 +1574,7 @@ class _HomePageState extends State<HomePage> {
             )
           else
             SizedBox(
-              height: 240.h,
+              height: 252.h,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
@@ -1503,8 +1593,8 @@ class _HomePageState extends State<HomePage> {
                     imageUrl = imageUrl.replaceFirst('http://', 'https://');
                   }
                   String satuan = product['satuan'] != null ? '/ ${product['satuan']}' : '';
-                  String type = product['type'] ?? 'pasar';
-                  String category = product['category'] ?? 'Pasar Daerah';
+                  String type = product['type'] ?? 'alat';
+                  String category = product['category'] ?? 'Penyewaan Alat';
 
                   // Badge Color & Action Button config
                   Color badgeColor;
@@ -1519,12 +1609,6 @@ class _HomePageState extends State<HomePage> {
                       actionLabel = 'Pesan Gas';
                       actionTarget = 'Beli Gas';
                       break;
-                    case 'alat':
-                      badgeColor = const Color(0xFF059669); // Emerald
-                      actionBtnColor = const Color(0xFF059669);
-                      actionLabel = 'Sewa Alat';
-                      actionTarget = 'Sewa Alat';
-                      break;
                     case 'mobil':
                       badgeColor = const Color(0xFF2563EB); // Biru
                       actionBtnColor = const Color(0xFF2563EB);
@@ -1537,12 +1621,12 @@ class _HomePageState extends State<HomePage> {
                       actionLabel = 'Ajukan Izin';
                       actionTarget = 'Sewa Fasilitas';
                       break;
-                    case 'pasar':
+                    case 'alat':
                     default:
-                      badgeColor = const Color(0xFFD97706); // Amber
-                      actionBtnColor = const Color(0xFF115789);
-                      actionLabel = 'Beli Produk';
-                      actionTarget = 'Toko Daerah';
+                      badgeColor = const Color(0xFF059669); // Emerald
+                      actionBtnColor = const Color(0xFF059669);
+                      actionLabel = 'Sewa Alat';
+                      actionTarget = 'Sewa Alat';
                       break;
                   }
 
@@ -1582,12 +1666,17 @@ class _HomePageState extends State<HomePage> {
                         Stack(
                           children: [
                             Container(
-                              height: 105.h,
+                              height: 118.h,
                               width: double.infinity,
+                              padding: type == 'gas'
+                                  ? EdgeInsets.all(8.w)
+                                  : EdgeInsets.zero,
                               decoration: BoxDecoration(
                                 color: Theme.of(context).brightness == Brightness.dark
                                     ? Colors.white.withValues(alpha: 0.05)
-                                    : const Color(0xFFF8FAFC),
+                                    : (type == 'gas'
+                                          ? Colors.white
+                                          : const Color(0xFFF8FAFC)),
                                 borderRadius: BorderRadius.vertical(
                                   top: Radius.circular(15.r),
                                 ),
@@ -1600,7 +1689,9 @@ class _HomePageState extends State<HomePage> {
                                       child: CachedNetworkImage(
                                         imageUrl: imageUrl,
                                         cacheManager: CustomCacheManager(),
-                                        fit: BoxFit.cover,
+                                        fit: type == 'gas'
+                                            ? BoxFit.contain
+                                            : BoxFit.cover,
                                         memCacheWidth: 400,
                                         httpHeaders: const {
                                           'Referer': 'https://siladesbeng.inovasia.site/',
@@ -1766,9 +1857,12 @@ class _HomePageState extends State<HomePage> {
                     Text(
                       'Kabar dan Informasi Daerah',
                       style: Theme.of(context).textTheme.titleLarge!.copyWith(
-                        color: Theme.of(context).primaryColor,
-                        fontSize: 18.sp,
-                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.white
+                            : const Color(0xFF0F172A),
+                        fontSize: 17.5.sp,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
                       ),
                     ),
                     SizedBox(height: 4.h),

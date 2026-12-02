@@ -127,9 +127,7 @@ class _DeliveryTrackingPageState extends State<DeliveryTrackingPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            widget.type == 'Ambulans'
-                                ? 'Ambulans sedang menuju ke lokasimu'
-                                : 'Supir sedang mengantar pesananmu',
+                            'Supir sedang mengantar pesananmu',
                             style: TextStyle(
                               fontSize: 22.sp,
                               fontWeight: FontWeight.bold,
@@ -147,13 +145,9 @@ class _DeliveryTrackingPageState extends State<DeliveryTrackingPage> {
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            widget.type == 'Ambulans'
-                                ? Icons.emergency
-                                : Icons.local_shipping,
+                            Icons.local_shipping,
                             size: 40.sp,
-                            color: widget.type == 'Ambulans'
-                                ? Colors.red
-                                : const Color(0xFF2563EB),
+                            color: const Color(0xFF2563EB),
                           ),
                         ),
                       ],

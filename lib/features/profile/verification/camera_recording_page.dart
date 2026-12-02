@@ -1,14 +1,18 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:siladesbeng_mobile/widgets/animated_success_dialog.dart';
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:camera/camera.dart';
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:siladesbeng_mobile/core/verification_guard.dart';
 import 'package:siladesbeng_mobile/services/kyc_service.dart';
+import 'package:siladesbeng_mobile/widgets/animated_success_dialog.dart';
 
 class CameraRecordingPage extends StatefulWidget {
   final int? kycId;
@@ -41,11 +45,8 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
   bool _isCameraInitialized = false;
   String? _cameraError;
 
-  // ML Kit Face Detector with accurate mode & classification for liveness
   final FaceDetector _faceDetector = FaceDetector(
     options: FaceDetectorOptions(
-      // Kontur dan landmark tidak dipakai logika liveness (hanya sudut kepala,
-      // probabilitas mata, dan bounding box) dan paling memberatkan di HP murah.
       enableContours: false,
       enableLandmarks: false,
       enableClassification: true,
@@ -57,28 +58,23 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
   bool _isProcessingImage = false;
   bool _isRecording = false;
 
-  // Liveness Stages (Shopee / DANA / Tokopedia style):
-  // 0: Posisikan Wajah (Hadap Lurus / Center)
-  // 1: Tengok Kanan (Turn Right)
-  // 2: Tengok Kiri (Turn Left)
-  // 3: Kedipkan Mata (Blink Eyes)
-  // 4: Selesai / Terverifikasi (Success)
+  // Tahap Liveness Kamera Aktif:
+  // 0: Posisikan Wajah (Hadap Lurus)
+  // 1: Tolehkan Kepala Pertama (Kanan / Kiri)
+  // 2: Tolehkan ke Arah Sebaliknya
+  // 3: Kedipkan Kedua Mata
+  // 4: Tahan Wajah - Pemindaian Cahaya Layar (Screen Flash)
+  // 5: Selesai -> Tangkap frame wajah terverifikasi & kirim ke server
   int _livenessStep = 0;
   bool _isFaceInstructionSuccess = false;
+  int? _firstTurnSign;
 
-  int? _firstTurnSign; // Track direction of first head turn for opposite check
-
-  // Ambang mengikuti proposal (Bab 2.1): wajah lurus < 8 derajat (pitch & yaw),
-  // toleh > 12 derajat, kedip jika probabilitas mata < 0.45. Selisih 8 vs 12
-  // derajat menutup celah sehingga satu pose tidak bisa meloloskan dua tahap.
   static const double _centerMaxAngle = 8.0;
   static const double _rollMaxAngle = 15.0;
   static const double _turnMinAngle = 12.0;
   static const double _blinkThreshold = 0.45;
   static const double _eyeOpenThreshold = 0.65;
 
-  // Kecepatan lolos diukur dengan WAKTU, bukan jumlah frame, agar perilakunya
-  // sama di HP cepat (frame rate tinggi) maupun HP lambat.
   static const Duration _minStepDuration = Duration(milliseconds: 700);
   static const Duration _stepTimeout = Duration(seconds: 25);
   static const Duration _faceLostLimit = Duration(seconds: 3);
@@ -86,12 +82,14 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
   Duration get _holdDurationForStep {
     switch (_livenessStep) {
       case 0:
-        return const Duration(milliseconds: 600); // Wajah lurus harus stabil
+        return const Duration(milliseconds: 600);
       case 1:
       case 2:
-        return const Duration(milliseconds: 250); // Toleh harus bertahan
+        return const Duration(milliseconds: 250);
+      case 4:
+        return const Duration(milliseconds: 1200);
       default:
-        return Duration.zero; // Kedip bersifat sesaat (transisi buka -> tutup)
+        return Duration.zero;
     }
   }
 
@@ -99,10 +97,18 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
   DateTime? _conditionSince;
   DateTime? _faceLostSince;
   bool _eyesSeenOpen = false;
-  double? _stepMetric; // Nilai ukur tahap (sudut puncak / probabilitas mata terendah)
+  double? _stepMetric;
   final List<Map<String, dynamic>> _stepLog = [];
 
-  // Real-time Guidance Warnings
+  Timer? _flashSequenceTimer;
+  int _activeFlashColorIndex = 0;
+  final List<Color> _flashColorSequence = [];
+  final List<String> _flashColorNames = [];
+  final List<double> _flashLuminanceSamples = [];
+  double _currentFrameBrightness = 0.0;
+  double _lastFaceGeometryRatio = 0.0;
+  double _photometricDelta = 0.0;
+
   bool _faceDetected = false;
   String? _brightnessWarning;
   String? _facePositionWarning;
@@ -111,7 +117,6 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
   final KycService _kycService = KycService();
   bool _isUploadingFace = false;
 
-  // Animations
   late AnimationController _scannerAnimController;
   late AnimationController _pulseAnimController;
   late Animation<double> _pulseAnimation;
@@ -139,12 +144,27 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
     );
   }
 
+  Future<void> _deleteTempFileSafe(String? path) async {
+    if (path == null || path.isEmpty) return;
+    try {
+      final lower = path.toLowerCase();
+      if (lower.contains('cache') ||
+          lower.contains('temp') ||
+          lower.contains('cap') ||
+          lower.contains('scaled_')) {
+        final f = File(path);
+        if (await f.exists()) {
+          await f.delete();
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> _toggleTorch() async {
     final bool nextState = !_isTorchOn;
     setState(() => _isTorchOn = nextState);
     HapticFeedback.lightImpact();
 
-    // 1. Coba aktifkan flash hardware jika didukung oleh lensa kamera
     try {
       if (_cameraController != null && _cameraController!.value.isInitialized) {
         await _cameraController!.setFlashMode(
@@ -153,8 +173,6 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       }
     } catch (e) {
       debugPrint('Hardware torch flash tidak tersedia pada lensa ini: $e');
-      // Hardware torch fisik mungkin tidak tersedia di kamera depan,
-      // teknologi Screen Flash (penerangan layar softbox) otomatis menyala!
     }
   }
 
@@ -162,16 +180,22 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
     try {
       _cameras = await availableCameras();
       if (_cameras == null || _cameras!.isEmpty) {
-        setState(() => _cameraError = 'Kamera tidak ditemukan di perangkat ini.');
+        if (mounted) {
+          setState(
+            () => _cameraError = 'Kamera tidak ditemukan di perangkat ini.',
+          );
+        }
         return;
       }
 
       CameraDescription? selectedCamera;
-      for (var camera in _cameras!) {
-        if (useFrontCamera && camera.lensDirection == CameraLensDirection.front) {
+      for (final camera in _cameras!) {
+        if (useFrontCamera &&
+            camera.lensDirection == CameraLensDirection.front) {
           selectedCamera = camera;
           break;
-        } else if (!useFrontCamera && camera.lensDirection == CameraLensDirection.back) {
+        } else if (!useFrontCamera &&
+            camera.lensDirection == CameraLensDirection.back) {
           selectedCamera = camera;
           break;
         }
@@ -197,13 +221,12 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
           _cameraError = null;
         });
 
-        // Auto-start scanning stream once camera is ready
-        _startLivenessDetection();
+        await _startLivenessDetection();
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _cameraError = 'Gagal mengakses kamera: ${e.toString()}';
+          _cameraError = 'Gagal mengakses kamera depan: $e';
         });
       }
     }
@@ -211,6 +234,7 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
 
   @override
   void dispose() {
+    _flashSequenceTimer?.cancel();
     if (_isTorchOn) {
       try {
         _cameraController?.setFlashMode(FlashMode.off);
@@ -218,15 +242,82 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
     }
     _scannerAnimController.dispose();
     _pulseAnimController.dispose();
-    _cameraController?.stopImageStream();
+    try {
+      if (_cameraController?.value.isStreamingImages == true) {
+        _cameraController?.stopImageStream();
+      }
+    } catch (_) {}
     _cameraController?.dispose();
     _faceDetector.close();
     super.dispose();
   }
 
+  void _initScreenFlashSequence() {
+    _flashSequenceTimer?.cancel();
+    _flashColorSequence.clear();
+    _flashColorNames.clear();
+    _flashLuminanceSamples.clear();
+    _activeFlashColorIndex = 0;
+
+    final List<MapEntry<String, Color>> palette = [
+      const MapEntry('MERAH', Color(0xFFEF4444)),
+      const MapEntry('HIJAU', Color(0xFF10B981)),
+      const MapEntry('BIRU', Color(0xFF3B82F6)),
+      const MapEntry('PUTIH', Color(0xFFFFFFFF)),
+    ]..shuffle(math.Random());
+
+    for (final entry in palette) {
+      _flashColorNames.add(entry.key);
+      _flashColorSequence.add(entry.value);
+    }
+
+    _flashSequenceTimer = Timer.periodic(const Duration(milliseconds: 300), (
+      timer,
+    ) {
+      if (!mounted || !_isRecording || _livenessStep != 4) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        _activeFlashColorIndex =
+            (_activeFlashColorIndex + 1) % _flashColorSequence.length;
+      });
+    });
+  }
+
+  Color? get _currentScreenFlashColor {
+    if (_livenessStep == 4 &&
+        !_isFaceInstructionSuccess &&
+        _flashColorSequence.isNotEmpty) {
+      return _flashColorSequence[_activeFlashColorIndex %
+          _flashColorSequence.length];
+    }
+    return null;
+  }
+
+  Future<void> _stopStreamSafely() async {
+    _flashSequenceTimer?.cancel();
+    if (mounted) {
+      setState(() => _isRecording = false);
+    } else {
+      _isRecording = false;
+    }
+    try {
+      if (_cameraController != null &&
+          _cameraController!.value.isInitialized &&
+          _cameraController!.value.isStreamingImages) {
+        await _cameraController!.stopImageStream();
+      }
+    } catch (e) {
+      debugPrint('Stop stream info: $e');
+    }
+  }
+
   Future<void> _startLivenessDetection() async {
-    if (_cameraController == null || !_cameraController!.value.isInitialized) return;
-    if (_isRecording) return;
+    if (_cameraController == null || !_cameraController!.value.isInitialized) {
+      return;
+    }
+    if (_isRecording || _isUploadingFace) return;
 
     setState(() {
       _isRecording = true;
@@ -237,15 +328,18 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       _facePositionWarning = null;
     });
     _stepLog.clear();
+    _flashLuminanceSamples.clear();
     _faceLostSince = null;
     _beginStep();
 
     try {
-      await _cameraController!.startImageStream((CameraImage image) {
-        if (_isProcessingImage || !_isRecording) return;
-        _isProcessingImage = true;
-        _processCameraImage(image);
-      });
+      if (!_cameraController!.value.isStreamingImages) {
+        await _cameraController!.startImageStream((CameraImage image) {
+          if (_isProcessingImage || !_isRecording) return;
+          _isProcessingImage = true;
+          _processCameraImage(image);
+        });
+      }
     } catch (e) {
       debugPrint('Error starting image stream: $e');
       if (mounted) {
@@ -264,21 +358,18 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
         270: InputImageRotation.rotation270deg,
       };
       return orientations[sensorOrientation] ?? InputImageRotation.rotation0deg;
-    } else {
-      return InputImageRotation.rotation0deg;
     }
+    return InputImageRotation.rotation0deg;
   }
 
   void _processCameraImage(CameraImage image) async {
     try {
-      // Tahap yang terlalu lama dianggap gagal; ulangi dari awal.
       if (_isRecording &&
           !_isFaceInstructionSuccess &&
           DateTime.now().difference(_stepStartedAt) > _stepTimeout) {
-        _restartLiveness('Waktu habis. Ulangi dari awal.');
+        _restartLiveness('Waktu habis. Silakan ikuti instruksi kembali.');
       }
 
-      // ── Smart Brightness Check ──
       if (image.planes.isNotEmpty) {
         final Uint8List yPlane = image.planes[0].bytes;
         int sum = 0;
@@ -289,14 +380,17 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
         }
 
         if (sampleCount > 0) {
-          double avgBrightness = sum / sampleCount;
+          final double avgBrightness = sum / sampleCount;
+          _currentFrameBrightness = avgBrightness;
           String? warning;
-          if (avgBrightness < 35) {
-            warning = _isTorchOn
-                ? 'Dekatkan wajah ke arah layar'
-                : 'Kurang Cahaya: Ketuk senter di kanan atas';
-          } else if (avgBrightness > 225) {
-            warning = 'Terlalu Silau: Hindari cahaya matahari langsung';
+          if (_livenessStep != 4) {
+            if (avgBrightness < 35) {
+              warning = _isTorchOn
+                  ? 'Dekatkan wajah ke arah layar'
+                  : 'Kurang Cahaya: Ketuk senter di kanan atas';
+            } else if (avgBrightness > 225) {
+              warning = 'Terlalu Silau: Hindari cahaya lampu langsung';
+            }
           }
 
           if (_brightnessWarning != warning && mounted) {
@@ -306,7 +400,10 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       }
 
       final Uint8List bytes = image.planes[0].bytes;
-      final Size imageSize = Size(image.width.toDouble(), image.height.toDouble());
+      final Size imageSize = Size(
+        image.width.toDouble(),
+        image.height.toDouble(),
+      );
 
       final camera = _cameras!.firstWhere(
         (cam) => cam.lensDirection == CameraLensDirection.front,
@@ -314,7 +411,9 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       );
 
       final InputImageRotation imageRotation = _getImageRotation(camera);
-      final inputImageFormat = InputImageFormatValue.fromRawValue(image.format.raw);
+      final inputImageFormat = InputImageFormatValue.fromRawValue(
+        image.format.raw,
+      );
       if (inputImageFormat == null) {
         _isProcessingImage = false;
         return;
@@ -333,9 +432,11 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       if (mounted) {
         final double minFaceSize = imageSize.width * 0.16;
         final bigFaces = faces
-            .where((f) =>
-                f.boundingBox.width >= minFaceSize &&
-                f.boundingBox.height >= minFaceSize)
+            .where(
+              (f) =>
+                  f.boundingBox.width >= minFaceSize &&
+                  f.boundingBox.height >= minFaceSize,
+            )
             .toList();
 
         if (faces.isEmpty) {
@@ -345,7 +446,7 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
               _livenessStep > 0 &&
               !_isFaceInstructionSuccess &&
               DateTime.now().difference(_faceLostSince!) > _faceLostLimit) {
-            _restartLiveness('Wajah hilang terlalu lama. Ulangi dari awal.');
+            _restartLiveness('Wajah keluar dari bingkai. Ulangi dari awal.');
           } else if (_faceDetected || _facePositionWarning == null) {
             setState(() {
               _faceDetected = false;
@@ -372,13 +473,18 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
               setState(() => _facePositionWarning = null);
             }
             if (_isRecording) {
-              _evaluateLiveness(bigFaces.first);
+              final Face detectedFace = bigFaces.first;
+              _lastFaceGeometryRatio =
+                  (detectedFace.boundingBox.width *
+                      detectedFace.boundingBox.height) /
+                  (imageSize.width * imageSize.height);
+              _evaluateLiveness(detectedFace);
             }
           }
         }
       }
     } catch (e) {
-      debugPrint("Error Face Detection: $e");
+      debugPrint('Error Face Detection: $e');
     } finally {
       if (mounted) {
         _isProcessingImage = false;
@@ -391,16 +497,23 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
     _conditionSince = null;
     _eyesSeenOpen = false;
     _stepMetric = null;
+    if (_livenessStep == 4) {
+      _initScreenFlashSequence();
+    } else {
+      _flashSequenceTimer?.cancel();
+    }
   }
 
   void _restartLiveness(String message) {
     if (!mounted) return;
+    _flashSequenceTimer?.cancel();
     setState(() {
       _livenessStep = 0;
       _isFaceInstructionSuccess = false;
       _firstTurnSign = null;
     });
     _stepLog.clear();
+    _flashLuminanceSamples.clear();
     _faceLostSince = null;
     _beginStep();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -417,26 +530,22 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
     final double? roll = face.headEulerAngleZ;
 
     bool conditionMet = false;
-    bool instant = false; // Gerakan sesaat (kedip) tidak memakai hold time
+    bool instant = false;
 
-    // Tahap 0: wajah lurus. Sudut null dianggap gagal (fail-closed).
     if (_livenessStep == 0) {
       if (yaw != null && pitch != null && roll != null) {
-        conditionMet = yaw.abs() < _centerMaxAngle &&
+        conditionMet =
+            yaw.abs() < _centerMaxAngle &&
             pitch.abs() < _centerMaxAngle &&
             roll.abs() < _rollMaxAngle;
         _stepMetric = math.max(yaw.abs(), pitch.abs());
       }
-    }
-    // Tahap 1: toleh ke samping (arah bebas, arahnya dicatat).
-    else if (_livenessStep == 1) {
+    } else if (_livenessStep == 1) {
       if (yaw != null && yaw.abs() > _turnMinAngle) {
         conditionMet = true;
         _stepMetric = math.max(_stepMetric ?? 0, yaw.abs());
       }
-    }
-    // Tahap 2: toleh ke arah sebaliknya dari tahap 1.
-    else if (_livenessStep == 2) {
+    } else if (_livenessStep == 2) {
       if (yaw != null && yaw.abs() > _turnMinAngle && _firstTurnSign != null) {
         final int currentSign = yaw > 0 ? 1 : -1;
         if (currentSign != _firstTurnSign) {
@@ -444,13 +553,11 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
           _stepMetric = math.max(_stepMetric ?? 0, yaw.abs());
         }
       }
-    }
-    // Tahap 3: kedip = transisi mata terbuka -> tertutup (bukan sekadar tertutup),
-    // dengan wajah tetap menghadap depan.
-    else if (_livenessStep == 3) {
-      final eyes = [face.leftEyeOpenProbability, face.rightEyeOpenProbability]
-          .whereType<double>()
-          .toList();
+    } else if (_livenessStep == 3) {
+      final eyes = [
+        face.leftEyeOpenProbability,
+        face.rightEyeOpenProbability,
+      ].whereType<double>().toList();
       if (eyes.isNotEmpty && yaw != null && yaw.abs() < _turnMinAngle) {
         final double avg = eyes.reduce((a, b) => a + b) / eyes.length;
         if (avg > _eyeOpenThreshold) {
@@ -459,6 +566,26 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
           conditionMet = true;
           instant = true;
           _stepMetric = math.min(_stepMetric ?? avg, avg);
+        }
+      }
+    } else if (_livenessStep == 4) {
+      if (yaw != null &&
+          pitch != null &&
+          yaw.abs() < _turnMinAngle &&
+          pitch.abs() < _turnMinAngle) {
+        conditionMet = true;
+        if (_currentFrameBrightness > 0) {
+          _flashLuminanceSamples.add(_currentFrameBrightness);
+          if (_flashLuminanceSamples.length >= 2) {
+            final double minLum = _flashLuminanceSamples.reduce(math.min);
+            final double maxLum = _flashLuminanceSamples.reduce(math.max);
+            _photometricDelta = maxLum - minLum;
+            _stepMetric = _photometricDelta > 0
+                ? _photometricDelta
+                : _currentFrameBrightness;
+          } else {
+            _stepMetric = _currentFrameBrightness;
+          }
         }
       }
     }
@@ -493,86 +620,428 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
 
     setState(() => _isFaceInstructionSuccess = true);
 
-    Future.delayed(const Duration(milliseconds: 950), () {
+    Future.delayed(const Duration(milliseconds: 900), () async {
       if (!mounted || !_isRecording) return;
 
+      final int nextStep = _livenessStep + 1;
       setState(() {
         _isFaceInstructionSuccess = false;
-        _livenessStep++;
+        _livenessStep = nextStep;
       });
       _beginStep();
 
-      if (_livenessStep >= 4) {
-        _cameraController?.stopImageStream().then((_) async {
-          // Beri jeda agar hardware kamera benar-benar berhenti dari mode stream
-          // sebelum mengambil foto resolusi tinggi, mencegah CameraException di Android.
-          await Future.delayed(const Duration(milliseconds: 500));
-          String? imagePath;
-          try {
-            final file = await _cameraController?.takePicture();
-            imagePath = file?.path;
-          } catch (e) {
-            debugPrint("Gagal mengambil foto selfie: $e");
-          }
-          _finishVerification(imagePath);
-        });
+      if (nextStep >= 5) {
+        await _stopStreamSafely();
+        await _captureAndSubmitLivenessFace();
       }
     });
   }
 
-  Future<void> _finishVerification(String? faceImagePath) async {
-    setState(() {
-      _isRecording = false;
-      _isUploadingFace = true;
-    });
-
+  Future<void> _captureAndSubmitLivenessFace() async {
+    if (!mounted) return;
+    setState(() => _isUploadingFace = true);
     HapticFeedback.heavyImpact();
 
-    if (widget.kycId != null) {
-      final response = await _kycService.submitFace(
-        kycId: widget.kycId!,
+    String? capturedFacePath;
+    try {
+      await Future.delayed(const Duration(milliseconds: 180));
+      if (_cameraController == null ||
+          !_cameraController!.value.isInitialized) {
+        throw Exception('Kamera belum siap mengambil foto wajah.');
+      }
+
+      final XFile capturedPhoto = await _cameraController!.takePicture();
+      capturedFacePath = capturedPhoto.path;
+
+      final String timestampIso = DateTime.now().toIso8601String();
+      final List<Map<String, dynamic>> stepsSnapshot =
+          List<Map<String, dynamic>>.from(_stepLog);
+      final List<String> flashNonceSnapshot = List<String>.from(
+        _flashColorNames,
+      );
+      final double geometryRatio = double.parse(
+        _lastFaceGeometryRatio.toStringAsFixed(4),
+      );
+      final double photometricDeltaVal = double.parse(
+        _photometricDelta.toStringAsFixed(2),
+      );
+
+      final String rawDigestInput = json.encode({
+        'kyc_id': widget.kycId,
+        'nik': widget.nik ?? '',
+        'timestamp': timestampIso,
+        'steps': stepsSnapshot,
+        'flash_color_nonce': flashNonceSnapshot,
+        'photometric_delta': photometricDeltaVal,
+        'face_geometry_ratio': geometryRatio,
+      });
+      final String sessionDigest = sha256
+          .convert(utf8.encode(rawDigestInput))
+          .toString();
+
+      await _submitToBackend(
+        faceImagePath: capturedFacePath,
+        faceData: [
+          {
+            'timestamp': timestampIso,
+            'status': 'liveness_camera_captured',
+            'liveness_mode': 'active_motion_and_screen_flash',
+            'session_digest': sessionDigest,
+            'flash_color_nonce': flashNonceSnapshot,
+            'photometric_reflection_delta': photometricDeltaVal,
+            'face_geometry_ratio': geometryRatio,
+            'steps': stepsSnapshot,
+          },
+        ],
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isUploadingFace = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Pengambilan foto kamera terkendala. Silakan gunakan tombol Unggah Foto Selfie.',
+          ),
+          backgroundColor: Colors.orange[800],
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      await _openManualSelfieSheet();
+    } finally {
+      await _deleteTempFileSafe(capturedFacePath);
+      _wipeBiometricBuffers();
+    }
+  }
+
+  void _wipeBiometricBuffers() {
+    _stepLog.clear();
+    _flashLuminanceSamples.clear();
+    _flashColorSequence.clear();
+    _flashColorNames.clear();
+    _currentFrameBrightness = 0.0;
+    _photometricDelta = 0.0;
+  }
+
+  Future<void> _openManualSelfieSheet() async {
+    await _stopStreamSafely();
+    if (!mounted) return;
+
+    final ImageSource? chosenSource = await showModalBottomSheet<ImageSource>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0F172A),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              16,
+              20,
+              MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(2.r),
+                    ),
+                  ),
+                ),
+                SizedBox(height: 18.h),
+                Text(
+                  'Alternatif Foto Selfie Wajah',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16.sp,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 6.h),
+                Text(
+                  'Gunakan opsi ini jika pemindaian kamera otomatis buram atau kurang cahaya. Pastikan wajah menghadap depan tanpa masker atau kacamata gelap.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12.sp,
+                    height: 1.4,
+                  ),
+                ),
+                SizedBox(height: 20.h),
+                ElevatedButton.icon(
+                  onPressed: () => Navigator.pop(sheetCtx, ImageSource.camera),
+                  icon: const Icon(
+                    Icons.camera_front_rounded,
+                    color: Colors.white,
+                  ),
+                  label: const Text(
+                    'Ambil Foto Selfie Kamera',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    padding: EdgeInsets.symmetric(vertical: 14.h),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14.r),
+                    ),
+                  ),
+                ),
+                SizedBox(height: 10.h),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.pop(sheetCtx, ImageSource.gallery),
+                  icon: const Icon(
+                    Icons.photo_library_outlined,
+                    color: Colors.white70,
+                  ),
+                  label: const Text(
+                    'Pilih Foto Wajah dari Galeri',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Colors.white24),
+                    padding: EdgeInsets.symmetric(vertical: 14.h),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14.r),
+                    ),
+                  ),
+                ),
+                SizedBox(height: 8.h),
+                TextButton(
+                  onPressed: () => Navigator.pop(sheetCtx),
+                  child: const Text(
+                    'Kembali ke Pemindaian Kamera',
+                    style: TextStyle(color: Colors.white54),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (chosenSource == null || !mounted) {
+      await _startLivenessDetection();
+      return;
+    }
+
+    String? pickedPath;
+    try {
+      final picker = ImagePicker();
+      final XFile? file = await picker.pickImage(
+        source: chosenSource,
+        preferredCameraDevice: CameraDevice.front,
+        maxWidth: 1440,
+        maxHeight: 1440,
+        imageQuality: 85,
+      );
+
+      if (file == null || !mounted) {
+        await _startLivenessDetection();
+        return;
+      }
+      pickedPath = file.path;
+
+      final bool? confirmed = await _showSelfiePreviewDialog(pickedPath);
+      if (confirmed != true || !mounted) {
+        await _deleteTempFileSafe(pickedPath);
+        await _startLivenessDetection();
+        return;
+      }
+
+      setState(() => _isUploadingFace = true);
+      await _submitToBackend(
+        faceImagePath: pickedPath,
         faceData: [
           {
             'timestamp': DateTime.now().toIso8601String(),
-            'status': 'liveness_passed',
-            'steps': _stepLog,
-          }
+            'status': 'manual_selfie_submitted',
+            'liveness_mode': 'manual_selfie_fallback',
+          },
         ],
-        faceImagePath: faceImagePath,
-        nik: widget.nik,
-        name: widget.name,
-        address: widget.address,
-        rtRw: widget.rtRw,
-        kecamatan: widget.kecamatan,
-        desa: widget.desa,
       );
+    } finally {
+      await _deleteTempFileSafe(pickedPath);
+    }
+  }
 
-      if (!mounted) return;
-      setState(() => _isUploadingFace = false);
-
-      if (response['status'] != 'success') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(response['message'] ?? 'Gagal memproses verifikasi biometrik'),
-            backgroundColor: Colors.redAccent,
-            behavior: SnackBarBehavior.floating,
+  Future<bool?> _showSelfiePreviewDialog(String imagePath) {
+    return showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0F172A),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26.r)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              16,
+              20,
+              MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2.r),
+                  ),
+                ),
+                SizedBox(height: 16.h),
+                Text(
+                  'Pratinjau Foto Wajah',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16.sp,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 6.h),
+                Text(
+                  'Pastikan wajah terlihat terang, jelas, dan menghadap ke depan.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white60, fontSize: 12.sp),
+                ),
+                SizedBox(height: 16.h),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18.r),
+                  child: SizedBox(
+                    width: 220,
+                    height: 270,
+                    child: Image.file(File(imagePath), fit: BoxFit.cover),
+                  ),
+                ),
+                SizedBox(height: 22.h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(sheetCtx, false),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Colors.white24),
+                          padding: EdgeInsets.symmetric(vertical: 14.h),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14.r),
+                          ),
+                        ),
+                        child: const Text(
+                          'Ganti Foto',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 12.w),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(sheetCtx, true),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF10B981),
+                          padding: EdgeInsets.symmetric(vertical: 14.h),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14.r),
+                          ),
+                        ),
+                        child: const Text(
+                          'Kirim Verifikasi',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         );
-        return;
+      },
+    );
+  }
+
+  Future<void> _submitToBackend({
+    required String faceImagePath,
+    required List<Map<String, dynamic>> faceData,
+  }) async {
+    if (widget.kycId == null) {
+      if (mounted) {
+        setState(() => _isUploadingFace = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('ID draf e-KTP tidak ditemukan. Silakan ulangi.'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
       }
-    } else {
-      setState(() => _isUploadingFace = false);
+      return;
     }
 
+    final response = await _kycService.submitFace(
+      kycId: widget.kycId!,
+      faceData: faceData,
+      faceImagePath: faceImagePath,
+      nik: widget.nik,
+      name: widget.name,
+      address: widget.address,
+      rtRw: widget.rtRw,
+      kecamatan: widget.kecamatan,
+      desa: widget.desa,
+    );
+
+    if (!mounted) return;
+    setState(() => _isUploadingFace = false);
+
+    if (response['status'] != 'success') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            response['message'] ?? 'Gagal mengirim pengajuan verifikasi.',
+          ),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      await _startLivenessDetection();
+      return;
+    }
+
+    // Status pengajuan setelah submit adalah 'pending' (menunggu peninjauan Admin Desa),
+    // BUKAN langsung terverifikasi.
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('is_verified', true);
+    await prefs.setBool(VerificationGuard.prefsKey, false);
+    await prefs.setString(VerificationGuard.statusPrefsKey, 'pending');
 
     if (!mounted) return;
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => const AnimatedSuccessDialog(
-        message: 'Verifikasi Biometrik Wajah Berhasil!',
+        message:
+            'Pengajuan Verifikasi Terkirim! Menunggu peninjauan Admin Desa.',
         isLogout: false,
       ),
     );
@@ -584,9 +1053,8 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
     Navigator.pop(context, true);
   }
 
-  // ── Helper Titles & Instructions ──
   String _getCurrentInstructionTitle() {
-    if (_isFaceInstructionSuccess) return 'Gerakan Terdeteksi!';
+    if (_isFaceInstructionSuccess) return 'Tahap Terverifikasi!';
     if (!_faceDetected) return 'Posisikan Wajah';
 
     switch (_livenessStep) {
@@ -598,14 +1066,20 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
         return 'Tolehkan ke Arah Sebaliknya';
       case 3:
         return 'Kedipkan Kedua Mata';
+      case 4:
+        return 'Tahan Wajah (Uji Cahaya Layar)';
       default:
-        return 'Menyiapkan Data Profil...';
+        return 'Mengirim Data Verifikasi...';
     }
   }
 
   String _getCurrentInstructionSubtitle() {
-    if (_isFaceInstructionSuccess) return 'Bagus! Tahan posisi sebentar...';
-    if (!_faceDetected) return 'Posisikan wajah Anda tepat di dalam bingkai oval';
+    if (_isFaceInstructionSuccess) {
+      return 'Bagus! Melanjutkan ke tahap berikutnya...';
+    }
+    if (!_faceDetected) {
+      return 'Posisikan wajah Anda tepat di dalam bingkai oval';
+    }
 
     switch (_livenessStep) {
       case 0:
@@ -616,15 +1090,17 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
         return 'Sekarang tolehkan kepala ke arah sebaliknya';
       case 3:
         return 'Kedipkan kedua mata Anda secara wajar';
+      case 4:
+        return 'Tetap menghadap layar hingga pengambilan selesai';
       default:
-        return 'Menyiapkan data untuk proses verifikasi...';
+        return 'Mengamankan dan mengirim foto wajah ke server...';
     }
   }
 
   double _getLivenessProgressValue() {
-    if (_livenessStep >= 4) return 1.0;
-    double base = _livenessStep * 0.25;
-    if (_isFaceInstructionSuccess) base += 0.25;
+    if (_livenessStep >= 5) return 1.0;
+    double base = _livenessStep * 0.20;
+    if (_isFaceInstructionSuccess) base += 0.20;
     return base.clamp(0.0, 1.0);
   }
 
@@ -639,15 +1115,46 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // ── 1. CAMERA VIEWPORT ──
           if (_cameraError != null)
             Center(
               child: Padding(
                 padding: EdgeInsets.all(24.0.w),
-                child: Text(
-                  _cameraError!,
-                  style: TextStyle(color: Colors.redAccent, fontSize: 14.sp),
-                  textAlign: TextAlign.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.videocam_off_rounded,
+                      color: Colors.redAccent,
+                      size: 42.sp,
+                    ),
+                    SizedBox(height: 12.h),
+                    Text(
+                      _cameraError!,
+                      style: TextStyle(color: Colors.white70, fontSize: 13.5.sp),
+                      textAlign: TextAlign.center,
+                    ),
+                    SizedBox(height: 18.h),
+                    ElevatedButton.icon(
+                      onPressed: _openManualSelfieSheet,
+                      icon: const Icon(
+                        Icons.photo_camera_front_rounded,
+                        color: Colors.white,
+                      ),
+                      label: const Text(
+                        'Gunakan Foto Selfie',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14.r),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             )
@@ -657,8 +1164,6 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
             const Center(
               child: CircularProgressIndicator(color: Color(0xFF2563EB)),
             ),
-
-          // ── 2. SHOPEE / DANA STYLE DARK OVAL MASK CUTOUT ──
           if (_isCameraInitialized && _cameraController != null)
             CustomPaint(
               size: Size(size.width, size.height),
@@ -670,16 +1175,17 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
                 isFaceDetected: _faceDetected,
                 laserProgress: _scannerAnimController.value,
                 isTorchOn: _isTorchOn,
+                screenFlashColor: _currentScreenFlashColor,
               ),
             ),
-
-          // ── 3. TOP APP BAR & STEP PROGRESS BAR ──
           SafeArea(
             child: Column(
               children: [
-                // Top Header Row
                 Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 16.w,
+                    vertical: 8.h,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -699,32 +1205,46 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
                         ),
                         onPressed: () => Navigator.pop(context),
                       ),
-                      Container(
-                        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withAlpha(150),
-                          borderRadius: BorderRadius.circular(20.r),
-                          border: Border.all(color: Colors.white12),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.shield_rounded, color: Color(0xFF10B981), size: 16.sp),
-                            SizedBox(width: 6.w),
-                            Text(
-                              'e-KYC Liveness Biometrik',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.sp,
-                                fontWeight: FontWeight.bold,
+                      Flexible(
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14.w,
+                            vertical: 6.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withAlpha(150),
+                            borderRadius: BorderRadius.circular(20.r),
+                            border: Border.all(color: Colors.white12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.shield_rounded,
+                                color: const Color(0xFF10B981),
+                                size: 16.sp,
                               ),
-                            ),
-                          ],
+                              SizedBox(width: 6.w),
+                              Flexible(
+                                child: Text(
+                                  'Verifikasi Wajah e-KYC',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.sp,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      // Tombol Senter / Screen Flashlight
                       IconButton(
-                        tooltip: _isTorchOn ? 'Matikan Senter' : 'Nyalakan Senter Wajah',
+                        tooltip: _isTorchOn
+                            ? 'Matikan Senter'
+                            : 'Nyalakan Senter Wajah',
                         icon: AnimatedContainer(
                           duration: const Duration(milliseconds: 200),
                           padding: EdgeInsets.all(8.w),
@@ -742,7 +1262,9 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
                             boxShadow: _isTorchOn
                                 ? [
                                     BoxShadow(
-                                      color: const Color(0xFFF59E0B).withAlpha(160),
+                                      color: const Color(
+                                        0xFFF59E0B,
+                                      ).withAlpha(160),
                                       blurRadius: 10,
                                       spreadRadius: 2,
                                     ),
@@ -750,7 +1272,9 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
                                 : [],
                           ),
                           child: Icon(
-                            _isTorchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                            _isTorchOn
+                                ? Icons.flash_on_rounded
+                                : Icons.flash_off_rounded,
                             color: _isTorchOn ? Colors.white : Colors.white70,
                             size: 18.sp,
                           ),
@@ -760,14 +1284,14 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
                     ],
                   ),
                 ),
-
                 SizedBox(height: 6.h),
-
-                // 4-Step Indicator Pills
                 Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 24.w),
+                  padding: EdgeInsets.symmetric(horizontal: 16.w),
                   child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 4.h),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 5.w,
+                      vertical: 4.h,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withAlpha(130),
                       borderRadius: BorderRadius.circular(14.r),
@@ -776,28 +1300,32 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
                     child: Row(
                       children: [
                         _buildStepPill('1. Posisi', 0),
-                        SizedBox(width: 5.w),
+                        SizedBox(width: 4.w),
                         _buildStepPill('2. Kanan', 1),
-                        SizedBox(width: 5.w),
+                        SizedBox(width: 4.w),
                         _buildStepPill('3. Kiri', 2),
-                        SizedBox(width: 5.w),
+                        SizedBox(width: 4.w),
                         _buildStepPill('4. Kedip', 3),
+                        SizedBox(width: 4.w),
+                        _buildStepPill('5. Cahaya', 4),
                       ],
                     ),
                   ),
                 ),
-
-                // Smart Guidance Alert Badge
                 if (_brightnessWarning != null || _facePositionWarning != null)
                   Padding(
-                    padding: EdgeInsets.only(top: 14.h),
+                    padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
                     child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 16.w,
+                        vertical: 8.h,
+                      ),
                       decoration: BoxDecoration(
-                        color: (_brightnessWarning != null
-                                ? const Color(0xFFF59E0B)
-                                : const Color(0xFFEF4444))
-                            .withAlpha(220),
+                        color:
+                            (_brightnessWarning != null
+                                    ? const Color(0xFFF59E0B)
+                                    : const Color(0xFFEF4444))
+                                .withAlpha(220),
                         borderRadius: BorderRadius.circular(20.r),
                         boxShadow: [
                           BoxShadow(
@@ -818,12 +1346,16 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
                             size: 16.sp,
                           ),
                           SizedBox(width: 8.w),
-                          Text(
-                            _brightnessWarning ?? _facePositionWarning!,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12.sp,
-                              fontWeight: FontWeight.bold,
+                          Flexible(
+                            child: Text(
+                              _brightnessWarning ?? _facePositionWarning!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ],
@@ -833,114 +1365,156 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
               ],
             ),
           ),
-
-          // ── 4. FLOATING INTERACTIVE INSTRUCTION CARD (BOTTOM) ──
-          Positioned(
-            bottom: 36.h,
-            left: 20.w,
-            right: 20.w,
-            child: ScaleTransition(
-              scale: _isFaceInstructionSuccess ? _pulseAnimation : const AlwaysStoppedAnimation(1.0),
-              child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 16.h),
-                decoration: BoxDecoration(
-                  color: _isFaceInstructionSuccess
-                      ? const Color(0xFF064E3B).withAlpha(240)
-                      : const Color(0xFF0F172A).withAlpha(235),
-                  borderRadius: BorderRadius.circular(22.r),
-                  border: Border.all(
-                    color: _isFaceInstructionSuccess
-                        ? const Color(0xFF10B981)
-                        : const Color(0xFF2563EB).withAlpha(120),
-                    width: 1.5,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (_isFaceInstructionSuccess
+          if (_cameraError == null)
+            Positioned(
+              bottom: 24.h,
+              left: 20.w,
+              right: 20.w,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ScaleTransition(
+                    scale: _isFaceInstructionSuccess
+                        ? _pulseAnimation
+                        : const AlwaysStoppedAnimation(1.0),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 20.w,
+                        vertical: 16.h,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _isFaceInstructionSuccess
+                            ? const Color(0xFF064E3B).withAlpha(240)
+                            : const Color(0xFF0F172A).withAlpha(235),
+                        borderRadius: BorderRadius.circular(22.r),
+                        border: Border.all(
+                          color: _isFaceInstructionSuccess
                               ? const Color(0xFF10B981)
-                              : const Color(0xFF2563EB))
-                          .withAlpha(70),
-                      blurRadius: 20,
-                      spreadRadius: 2,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    // Animated Live Instruction Icon
-                    _LiveInstructionIcon(
-                      livenessStep: _livenessStep,
-                      isSuccess: _isFaceInstructionSuccess,
-                      faceDetected: _faceDetected,
-                      firstTurnSign: _firstTurnSign,
-                    ),
-
-                    SizedBox(width: 14.w),
-
-                    // Instruction Texts
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _getCurrentInstructionTitle(),
-                            style: TextStyle(
-                              color: _isFaceInstructionSuccess
-                                  ? const Color(0xFF6EE7B7)
-                                  : Colors.white,
-                              fontSize: 15.5.sp,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.2,
-                            ),
+                              : const Color(0xFF2563EB).withAlpha(120),
+                          width: 1.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color:
+                                (_isFaceInstructionSuccess
+                                        ? const Color(0xFF10B981)
+                                        : const Color(0xFF2563EB))
+                                    .withAlpha(70),
+                            blurRadius: 20,
+                            spreadRadius: 2,
+                            offset: const Offset(0, 4),
                           ),
-                          SizedBox(height: 2.h),
-                          Text(
-                            _getCurrentInstructionSubtitle(),
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12.sp,
-                              fontWeight: FontWeight.w500,
-                              height: 1.25,
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          _LiveInstructionIcon(
+                            livenessStep: _livenessStep,
+                            isSuccess: _isFaceInstructionSuccess,
+                            faceDetected: _faceDetected,
+                            firstTurnSign: _firstTurnSign,
+                          ),
+                          SizedBox(width: 14.w),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _getCurrentInstructionTitle(),
+                                  style: TextStyle(
+                                    color: _isFaceInstructionSuccess
+                                        ? const Color(0xFF6EE7B7)
+                                        : Colors.white,
+                                    fontSize: 15.5.sp,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                                SizedBox(height: 2.h),
+                                Text(
+                                  _getCurrentInstructionSubtitle(),
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12.sp,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.25,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  SizedBox(height: 10.h),
+                  TextButton.icon(
+                    onPressed: _isUploadingFace ? null : _openManualSelfieSheet,
+                    style: TextButton.styleFrom(
+                      backgroundColor: Colors.black.withAlpha(140),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14.w,
+                        vertical: 6.h,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20.r),
+                        side: const BorderSide(color: Colors.white24),
+                      ),
+                    ),
+                    icon: Icon(
+                      Icons.photo_camera_front_rounded,
+                      color: Colors.white70,
+                      size: 15.sp,
+                    ),
+                    label: Text(
+                      'Kamera terkendala? Unggah Foto Selfie',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11.5.sp,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-
-          // ── 5. UPLOAD / FINALIZING OVERLAY ──
           if (_isUploadingFace)
             Container(
               color: Colors.black.withAlpha(210),
               child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(
-                      color: Color(0xFF10B981),
-                      strokeWidth: 3.5,
-                    ),
-                    SizedBox(height: 20.h),
-                    Text(
-                      'Menyiapkan Data Profil...',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16.sp,
-                        fontWeight: FontWeight.bold,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 24.w),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(
+                        color: Color(0xFF10B981),
+                        strokeWidth: 3.5,
                       ),
-                    ),
-                    SizedBox(height: 6.h),
-                    Text(
-                      'Data akan dikirim untuk proses verifikasi',
-                      style: TextStyle(color: Colors.white60, fontSize: 12.5.sp),
-                    ),
-                  ],
+                      SizedBox(height: 20.h),
+                      Text(
+                        'Mengirim Pengajuan Verifikasi...',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16.sp,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      SizedBox(height: 6.h),
+                      Text(
+                        'Foto wajah dan data e-KTP sedang dienkripsi di server untuk peninjauan Admin Desa',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white60,
+                          fontSize: 12.5.sp,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -991,11 +1565,15 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
         ),
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
           style: TextStyle(
             color: textCol,
-            fontSize: 11.sp,
-            fontWeight: isCurrent || isPassed ? FontWeight.bold : FontWeight.w500,
+            fontSize: 10.sp,
+            fontWeight: isCurrent || isPassed
+                ? FontWeight.bold
+                : FontWeight.w500,
           ),
         ),
       ),
@@ -1003,9 +1581,6 @@ class _CameraRecordingPageState extends State<CameraRecordingPage>
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// LIVE ANIMATED INSTRUCTION BADGE (DYNAMIC MOTION & EYE BLINKING)
-// ═══════════════════════════════════════════════════════════════════════════
 class _LiveInstructionIcon extends StatefulWidget {
   final int livenessStep;
   final bool isSuccess;
@@ -1039,7 +1614,6 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
   void initState() {
     super.initState();
 
-    // 1. Subtle pulsing for center face / reticle
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -1049,7 +1623,6 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOutSine),
     );
 
-    // 2. Gliding swing for head turns (kanan / kiri)
     _turnController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
@@ -1059,29 +1632,31 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
       CurvedAnimation(parent: _turnController, curve: Curves.easeInOutCubic),
     );
 
-    // 3. Realistic human eye blink cycle
     _blinkController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1800),
     )..repeat();
 
     _blinkScaleAnimation = TweenSequence<double>([
-      TweenSequenceItem(tween: ConstantTween<double>(1.0), weight: 65), // Mata terbuka
+      TweenSequenceItem(tween: ConstantTween<double>(1.0), weight: 65),
       TweenSequenceItem(
-        tween: Tween<double>(begin: 1.0, end: 0.05)
-            .chain(CurveTween(curve: Curves.easeInQuad)),
-        weight: 8, // Mengedip cepat
+        tween: Tween<double>(
+          begin: 1.0,
+          end: 0.05,
+        ).chain(CurveTween(curve: Curves.easeInQuad)),
+        weight: 8,
       ),
-      TweenSequenceItem(tween: ConstantTween<double>(0.05), weight: 6), // Tertutup sejenak
+      TweenSequenceItem(tween: ConstantTween<double>(0.05), weight: 6),
       TweenSequenceItem(
-        tween: Tween<double>(begin: 0.05, end: 1.0)
-            .chain(CurveTween(curve: Curves.easeOutQuad)),
-        weight: 9, // Membuka kembali
+        tween: Tween<double>(
+          begin: 0.05,
+          end: 1.0,
+        ).chain(CurveTween(curve: Curves.easeOutQuad)),
+        weight: 9,
       ),
-      TweenSequenceItem(tween: ConstantTween<double>(1.0), weight: 12), // Istirahat terbuka
+      TweenSequenceItem(tween: ConstantTween<double>(1.0), weight: 12),
     ]).animate(_blinkController);
 
-    // 4. Elastic pop on success
     _successController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
@@ -1133,8 +1708,9 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
         ),
         boxShadow: [
           BoxShadow(
-            color: (isSuccess ? const Color(0xFF10B981) : const Color(0xFF3B82F6))
-                .withAlpha(isSuccess ? 140 : 100),
+            color:
+                (isSuccess ? const Color(0xFF10B981) : const Color(0xFF3B82F6))
+                    .withAlpha(isSuccess ? 140 : 100),
             blurRadius: isSuccess ? 16 : 10,
             spreadRadius: isSuccess ? 3 : 1,
           ),
@@ -1147,7 +1723,9 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
             opacity: animation,
             child: ScaleTransition(scale: animation, child: child),
           ),
-          child: _buildAnimatedContent(key: ValueKey('${widget.livenessStep}_$isSuccess')),
+          child: _buildAnimatedContent(
+            key: ValueKey('${widget.livenessStep}_$isSuccess'),
+          ),
         ),
       ),
     );
@@ -1158,17 +1736,12 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
       return ScaleTransition(
         key: key,
         scale: _successScaleAnimation,
-        child: Icon(
-          Icons.check_rounded,
-          color: Colors.white,
-          size: 30.sp,
-        ),
+        child: Icon(Icons.check_rounded, color: Colors.white, size: 30.sp),
       );
     }
 
     switch (widget.livenessStep) {
       case 0:
-        // STAGE 0: Posisikan Wajah (Tatap Lurus)
         return AnimatedBuilder(
           key: key,
           animation: _pulseAnimation,
@@ -1184,23 +1757,18 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
                     size: 29.sp,
                   ),
                 ),
-                Icon(
-                  Icons.face_rounded,
-                  color: Colors.white,
-                  size: 19.sp,
-                ),
+                Icon(Icons.face_rounded, color: Colors.white, size: 19.sp),
               ],
             );
           },
         );
 
       case 1:
-        // STAGE 1: Tolehkan Kepala ke Kanan (Animasi Wajah + Panah meluncur ke kanan)
         return AnimatedBuilder(
           key: key,
           animation: _turnAnimation,
           builder: (context, child) {
-            final double slideX = (_turnAnimation.value * 3.w);
+            final double slideX = _turnAnimation.value * 3.w;
             final double tiltAngle = _turnAnimation.value * 0.10;
             return Transform.translate(
               offset: Offset(slideX, 0),
@@ -1209,11 +1777,7 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.face_rounded,
-                      color: Colors.white,
-                      size: 20.sp,
-                    ),
+                    Icon(Icons.face_rounded, color: Colors.white, size: 20.sp),
                     SizedBox(width: 2.w),
                     Icon(
                       Icons.arrow_forward_rounded,
@@ -1228,7 +1792,6 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
         );
 
       case 2:
-        // STAGE 2: Tolehkan Kepala ke Kiri (Arah Sebaliknya)
         final bool turnLeft = widget.firstTurnSign != -1;
         return AnimatedBuilder(
           key: key,
@@ -1277,7 +1840,6 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
         );
 
       case 3:
-        // STAGE 3: Kedipkan Mata (Animasi Kelopak Mata berkedip secara natural)
         return AnimatedBuilder(
           key: key,
           animation: _blinkScaleAnimation,
@@ -1285,11 +1847,7 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
             final double scaleY = _blinkScaleAnimation.value;
             final bool isShut = scaleY <= 0.22;
             return isShut
-                ? Icon(
-                    Icons.remove_rounded,
-                    color: Colors.white,
-                    size: 28.sp,
-                  )
+                ? Icon(Icons.remove_rounded, color: Colors.white, size: 28.sp)
                 : Transform.scale(
                     scaleY: scaleY,
                     alignment: Alignment.center,
@@ -1299,6 +1857,22 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
                       size: 26.sp,
                     ),
                   );
+          },
+        );
+
+      case 4:
+        return AnimatedBuilder(
+          key: key,
+          animation: _pulseAnimation,
+          builder: (context, child) {
+            return Transform.scale(
+              scale: _pulseAnimation.value,
+              child: Icon(
+                Icons.flare_rounded,
+                color: Colors.white,
+                size: 26.sp,
+              ),
+            );
           },
         );
 
@@ -1313,17 +1887,15 @@ class _LiveInstructionIconState extends State<_LiveInstructionIcon>
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// SHOPEE / DANA / TOKOPEDIA STYLE BIOMETRIC OVAL MASK CUSTOM PAINTER
-// ═══════════════════════════════════════════════════════════════════════════
 class FaceScanMaskPainter extends CustomPainter {
   final double ovalWidth;
   final double ovalHeight;
-  final double progress; // 0.0 to 1.0
+  final double progress;
   final bool isSuccess;
   final bool isFaceDetected;
-  final double laserProgress; // 0.0 to 1.0 for sweep effect
+  final double laserProgress;
   final bool isTorchOn;
+  final Color? screenFlashColor;
 
   FaceScanMaskPainter({
     required this.ovalWidth,
@@ -1333,6 +1905,7 @@ class FaceScanMaskPainter extends CustomPainter {
     required this.isFaceDetected,
     required this.laserProgress,
     this.isTorchOn = false,
+    this.screenFlashColor,
   });
 
   @override
@@ -1346,30 +1919,31 @@ class FaceScanMaskPainter extends CustomPainter {
       height: ovalHeight,
     );
 
-    // ── 1. BACKGROUND WITH TRANSPARENT OVAL CUTOUT ──
     final Path backgroundPath = Path()..addRect(fullScreenRect);
     final Path ovalPath = Path()..addOval(ovalRect);
-    final Path maskPath = Path.combine(PathOperation.difference, backgroundPath, ovalPath);
+    final Path maskPath = Path.combine(
+      PathOperation.difference,
+      backgroundPath,
+      ovalPath,
+    );
 
-    // Saat senter/penerang aktif, gunakan warna putih murni (Screen Flash)
-    // yang berfungsi sebagai softbox ring light menyinari wajah secara merata di tempat gelap
-    final Paint maskPaint = Paint()
-      ..color = isTorchOn
-          ? const Color(0xFFFFFFFF)
-          : const Color(0xE0050B14);
+    final Color activeMaskColor = screenFlashColor != null
+        ? screenFlashColor!.withAlpha(235)
+        : (isTorchOn ? const Color(0xFFFFFFFF) : const Color(0xE0050B14));
+
+    final Paint maskPaint = Paint()..color = activeMaskColor;
     canvas.drawPath(maskPath, maskPaint);
 
-    // Pendaran cahaya hangat di sekitar frame wajah saat senter aktif
-    if (isTorchOn) {
+    if (screenFlashColor != null || isTorchOn) {
+      final Color haloColor = screenFlashColor ?? const Color(0xFFFFFBEB);
       final Paint torchHaloPaint = Paint()
-        ..color = const Color(0xFFFFFBEB).withAlpha(220)
+        ..color = haloColor.withAlpha(225)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 14.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+        ..strokeWidth = 16.0
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
       canvas.drawOval(ovalRect, torchHaloPaint);
     }
 
-    // ── 2. OVAL BASE TRACK BORDER ──
     final Paint trackBorderPaint = Paint()
       ..color = isTorchOn
           ? const Color(0xFFCBD5E1)
@@ -1378,12 +1952,10 @@ class FaceScanMaskPainter extends CustomPainter {
       ..strokeWidth = 3.0;
     canvas.drawOval(ovalRect, trackBorderPaint);
 
-    // ── 3. GLOWING BIOMETRIC PROGRESS RING ──
     final Color progressColor = isSuccess
         ? const Color(0xFF10B981)
         : (isFaceDetected ? const Color(0xFF2563EB) : const Color(0xFFEF4444));
 
-    // Outer Glow effect
     final Paint glowPaint = Paint()
       ..color = progressColor.withAlpha(isSuccess ? 120 : 70)
       ..style = PaintingStyle.stroke
@@ -1391,7 +1963,6 @@ class FaceScanMaskPainter extends CustomPainter {
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
     canvas.drawOval(ovalRect, glowPaint);
 
-    // Active Progress Arc Stroke
     if (progress > 0) {
       final Paint progressPaint = Paint()
         ..shader = SweepGradient(
@@ -1399,7 +1970,11 @@ class FaceScanMaskPainter extends CustomPainter {
           endAngle: 3 * math.pi / 2,
           colors: isSuccess
               ? [const Color(0xFF34D399), const Color(0xFF10B981)]
-              : [const Color(0xFF60A5FA), const Color(0xFF2FA2F1), const Color(0xFF0284C7)],
+              : [
+                  const Color(0xFF60A5FA),
+                  const Color(0xFF2FA2F1),
+                  const Color(0xFF0284C7),
+                ],
         ).createShader(ovalRect)
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
@@ -1409,14 +1984,25 @@ class FaceScanMaskPainter extends CustomPainter {
       canvas.drawArc(ovalRect, -math.pi / 2, sweepAngle, false, progressPaint);
     }
 
-    // ── 4. CORNER HUD BIOMETRIC BRACKET ACCENTS ──
-    _drawBiometricCornerBrackets(canvas, center, ovalWidth, ovalHeight, progressColor);
+    _drawBiometricCornerBrackets(
+      canvas,
+      center,
+      ovalWidth,
+      ovalHeight,
+      progressColor,
+    );
 
-    // ── 5. LASER SWEEP SCAN LINE EFFECT ──
     if (isFaceDetected && !isSuccess) {
-      final double laserY = (center.dy - ovalHeight / 2) + (ovalHeight * laserProgress);
-      final double halfWidthAtY = (ovalWidth / 2) *
-          math.sqrt((1 - math.pow((laserY - center.dy) / (ovalHeight / 2), 2)).clamp(0.0, 1.0));
+      final double laserY =
+          (center.dy - ovalHeight / 2) + (ovalHeight * laserProgress);
+      final double halfWidthAtY =
+          (ovalWidth / 2) *
+          math.sqrt(
+            (1 - math.pow((laserY - center.dy) / (ovalHeight / 2), 2)).clamp(
+              0.0,
+              1.0,
+            ),
+          );
 
       final Paint laserPaint = Paint()
         ..shader = LinearGradient(
@@ -1425,7 +2011,9 @@ class FaceScanMaskPainter extends CustomPainter {
             const Color(0xFF60A5FA).withAlpha(180),
             Colors.transparent,
           ],
-        ).createShader(Rect.fromLTWH(center.dx - halfWidthAtY, laserY - 1, halfWidthAtY * 2, 2))
+        ).createShader(
+          Rect.fromLTWH(center.dx - halfWidthAtY, laserY - 1, halfWidthAtY * 2, 2),
+        )
         ..strokeWidth = 2.0;
 
       canvas.drawLine(
@@ -1455,21 +2043,49 @@ class FaceScanMaskPainter extends CustomPainter {
     final double top = center.dy - height / 2 - 6;
     final double bottom = center.dy + height / 2 + 6;
 
-    // Top-Left bracket
-    canvas.drawLine(Offset(left, top + bracketLen), Offset(left, top), bracketPaint);
-    canvas.drawLine(Offset(left, top), Offset(left + bracketLen, top), bracketPaint);
+    canvas.drawLine(
+      Offset(left, top + bracketLen),
+      Offset(left, top),
+      bracketPaint,
+    );
+    canvas.drawLine(
+      Offset(left, top),
+      Offset(left + bracketLen, top),
+      bracketPaint,
+    );
 
-    // Top-Right bracket
-    canvas.drawLine(Offset(right - bracketLen, top), Offset(right, top), bracketPaint);
-    canvas.drawLine(Offset(right, top), Offset(right, top + bracketLen), bracketPaint);
+    canvas.drawLine(
+      Offset(right - bracketLen, top),
+      Offset(right, top),
+      bracketPaint,
+    );
+    canvas.drawLine(
+      Offset(right, top),
+      Offset(right, top + bracketLen),
+      bracketPaint,
+    );
 
-    // Bottom-Left bracket
-    canvas.drawLine(Offset(left, bottom - bracketLen), Offset(left, bottom), bracketPaint);
-    canvas.drawLine(Offset(left, bottom), Offset(left + bracketLen, bottom), bracketPaint);
+    canvas.drawLine(
+      Offset(left, bottom - bracketLen),
+      Offset(left, bottom),
+      bracketPaint,
+    );
+    canvas.drawLine(
+      Offset(left, bottom),
+      Offset(left + bracketLen, bottom),
+      bracketPaint,
+    );
 
-    // Bottom-Right bracket
-    canvas.drawLine(Offset(right - bracketLen, bottom), Offset(right, bottom), bracketPaint);
-    canvas.drawLine(Offset(right, bottom), Offset(right, bottom - bracketLen), bracketPaint);
+    canvas.drawLine(
+      Offset(right - bracketLen, bottom),
+      Offset(right, bottom),
+      bracketPaint,
+    );
+    canvas.drawLine(
+      Offset(right, bottom),
+      Offset(right, bottom - bracketLen),
+      bracketPaint,
+    );
   }
 
   @override
@@ -1480,6 +2096,7 @@ class FaceScanMaskPainter extends CustomPainter {
         oldDelegate.isSuccess != isSuccess ||
         oldDelegate.isFaceDetected != isFaceDetected ||
         oldDelegate.laserProgress != laserProgress ||
-        oldDelegate.isTorchOn != isTorchOn;
+        oldDelegate.isTorchOn != isTorchOn ||
+        oldDelegate.screenFlashColor != screenFlashColor;
   }
 }

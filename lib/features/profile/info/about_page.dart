@@ -17,7 +17,7 @@ class AboutPage extends StatelessWidget {
         preferredSize: const Size.fromHeight(60),
         child: AppBar(
           title: Text(
-            'Tentang SiladesBeng',
+            'Tentang SegiDaerah',
             style: TextStyle(
               fontSize: 17.sp,
               fontWeight: FontWeight.bold,
@@ -84,7 +84,7 @@ class AboutPage extends StatelessWidget {
           // 3. Nilai-Nilai Kami (5 Nilai Sesuai Web)
           _buildSectionTitle(
             'Nilai Kami',
-            'Prinsip utama pelayanan terpadu SiladesBeng',
+            'Prinsip utama pelayanan terpadu SegiDaerah',
             Icons.verified_rounded,
             isDark,
           ),
@@ -158,7 +158,7 @@ class AboutPage extends StatelessWidget {
           ),
           SizedBox(height: 12.h),
           Text(
-            'SiladesBeng',
+            'SegiDaerah',
             style: TextStyle(
               fontSize: 20.sp,
               fontWeight: FontWeight.w900,
@@ -238,7 +238,7 @@ class AboutPage extends StatelessWidget {
           ),
           SizedBox(height: 10.h),
           Text(
-            'SiladesBeng bermula dari visi besar untuk mempercepat digitalisasi pelayanan publik di Kabupaten Bengkalis. Platform ini hadir menghubungkan seluruh jaringan desa ke dalam satu ekosistem digital yang terpadu, transparan, dan mudah diakses oleh seluruh warga.',
+            'SegiDaerah bermula dari visi besar untuk mempercepat digitalisasi pelayanan publik di Kecamatan Bengkalis. Platform ini hadir menghubungkan seluruh jaringan desa ke dalam satu ekosistem digital yang terpadu, transparan, dan mudah diakses oleh seluruh warga.',
             style: TextStyle(
               fontSize: 12.5.sp,
               height: 1.5,
@@ -553,7 +553,7 @@ class AboutPage extends StatelessWidget {
           ),
           SizedBox(height: 10.h),
           Text(
-            '© 2026 SiladesBeng • Sistem Sinergi Layanan & Aspirasi Desa',
+            '© 2026 SegiDaerah • Sistem Sinergi Layanan & Aspirasi Daerah',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 10.5.sp,

@@ -98,7 +98,15 @@ class TransactionHistoryPageState extends State<TransactionHistoryPage> {
         final data = json.decode(response.body);
         if (data['status'] == 'success') {
           setState(() {
-            _transactions = List<Map<String, dynamic>>.from(data['data']);
+            _transactions = List<Map<String, dynamic>>.from(data['data']).where((item) {
+              final cat = (item['category'] ?? '').toString().toLowerCase();
+              final title = (item['title'] ?? '').toString().toLowerCase();
+              return !cat.contains('pasar') &&
+                  !cat.contains('lapor') &&
+                  !cat.contains('ambulan') &&
+                  !title.contains('lapor') &&
+                  !title.contains('ambulan');
+            }).toList();
           });
         }
       }
@@ -115,7 +123,6 @@ class TransactionHistoryPageState extends State<TransactionHistoryPage> {
 
   final List<String> _categories = [
     'Semua',
-    'Pasar Daerah',
     'Penyewaan',
     'Pesanan Gas',
     'Sewa Kendaraan',
@@ -844,9 +851,6 @@ class TransactionHistoryPageState extends State<TransactionHistoryPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = Theme.of(context).primaryColor;
     final formattedDate = _formatDate(item['date']?.toString());
-    final bool isLaporan =
-        item['category'] == 'Laporan Warga' ||
-        (item['title']?.toString().toLowerCase().contains('lapor') ?? false);
 
     return Container(
       margin: EdgeInsets.only(bottom: 12.h),
@@ -962,39 +966,14 @@ class TransactionHistoryPageState extends State<TransactionHistoryPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          if (isLaporan)
-                            Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 8.w,
-                                vertical: 2.h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? Colors.white10
-                                    : Colors.grey.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(4.r),
-                              ),
-                              child: Text(
-                                item['price']?.toString() ??
-                                    'Prioritas: Normal',
-                                style: TextStyle(
-                                  color: isDark
-                                      ? Colors.white70
-                                      : Colors.grey[700],
-                                  fontSize: 11.sp,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            )
-                          else
-                            Text(
-                              item['price']?.toString() ?? '-',
-                              style: TextStyle(
-                                color: primaryColor,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14.sp,
-                              ),
+                          Text(
+                            item['price']?.toString() ?? '-',
+                            style: TextStyle(
+                              color: primaryColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14.sp,
                             ),
+                          ),
                           Icon(
                             Icons.arrow_forward_ios_rounded,
                             size: 12.sp,

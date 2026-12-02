@@ -12,11 +12,13 @@ import 'package:siladesbeng_mobile/services/firebase_messaging_service.dart';
 
 class GoogleCompleteProfileSheet extends StatefulWidget {
   final User firebaseUser;
+  final String idToken;
   final String? locationName;
 
   const GoogleCompleteProfileSheet({
     super.key,
     required this.firebaseUser,
+    required this.idToken,
     this.locationName,
   });
 
@@ -346,16 +348,17 @@ class _GoogleCompleteProfileSheetState
         Uri.parse('${ApiConfig.baseUrl}/api/login/google'),
         headers: {'Accept': 'application/json'},
         body: {
-          'email': widget.firebaseUser.email ?? '',
-          'name': widget.firebaseUser.displayName ?? 'Google User',
-          'google_id': widget.firebaseUser.uid,
+          'id_token': widget.idToken,
           'phone': _phoneController.text.trim(),
           'region_id': _selectedDesa!['id'].toString(),
-          'location_name': widget.locationName ?? _selectedDesa!['name']?.toString() ?? '',
+          'location_name':
+              widget.locationName ?? _selectedDesa!['name']?.toString() ?? '',
         },
       );
 
-      final data = json.decode(response.body);
+      final dynamic decoded = json.decode(response.body);
+      final Map<String, dynamic> data =
+          decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         if (data['status'] == 'success') {

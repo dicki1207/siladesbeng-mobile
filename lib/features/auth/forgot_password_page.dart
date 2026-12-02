@@ -344,8 +344,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               SizedBox(height: 24.h),
 
               // Tautan Kembali ke Login
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     'Ingat kata sandi Anda? ',

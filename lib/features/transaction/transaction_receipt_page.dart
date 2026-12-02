@@ -26,7 +26,7 @@ class TransactionReceiptPage extends StatefulWidget {
   final String itemName;
   final int qty;
   final String pricePerItem;
-  final String type; // 'Sewa Alat', 'Sewa Mobil', 'Gas', 'Fasilitas', 'Pasar'
+  final String type; // 'Sewa Alat', 'Sewa Mobil', 'Gas', 'Fasilitas'
 
   const TransactionReceiptPage({
     super.key,
@@ -60,9 +60,7 @@ class _TransactionReceiptPageState extends State<TransactionReceiptPage> {
   /// Maps the type to a receipt subtitle like the web template
   String get _receiptSubtitle {
     final t = widget.type.toLowerCase();
-    if (t.contains('pasar')) {
-      return 'Pasar Daerah';
-    } else if (t.contains('gas')) {
+    if (t.contains('gas')) {
       return 'Unit Pembelian Gas';
     } else if (t.contains('alat') || t.contains('sewa alat')) {
       return 'Unit Penyewaan Alat';
@@ -70,8 +68,6 @@ class _TransactionReceiptPageState extends State<TransactionReceiptPage> {
       return 'Unit Penyewaan Mobil';
     } else if (t.contains('fasilitas') || t.contains('gedung')) {
       return 'Unit Fasilitas Umum';
-    } else if (t.contains('ambulans')) {
-      return 'Layanan Ambulans';
     }
     return widget.type;
   }
@@ -135,8 +131,8 @@ class _TransactionReceiptPageState extends State<TransactionReceiptPage> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
-          text: 'Bukti Transaksi SilaDesBeng: ${widget.orderNumber}',
-          subject: 'Bukti Transaksi - SilaDesBeng',
+          text: 'Bukti Transaksi SegiDaerah: ${widget.orderNumber}',
+          subject: 'Bukti Transaksi - SegiDaerah',
         ),
       );
     } catch (e) {
@@ -229,11 +225,11 @@ class _TransactionReceiptPageState extends State<TransactionReceiptPage> {
             icon: const Icon(Icons.share_rounded, color: Colors.white),
             tooltip: 'Bagikan Bukti',
             onPressed: () {
-              final text = 'Bukti Transaksi ${widget.type} - SilaDesBeng\n\n'
+              final text = 'Bukti Transaksi ${widget.type} - SegiDaerah\n\n'
                   'No. Pesanan: ${widget.orderNumber}\n'
                   'Waktu: ${widget.orderTime}\n'
                   'Total: ${widget.totalPayment}\n\n'
-                  'SiladesBeng - Platform E-Government Kab. Bengkalis';
+                  'SegiDaerah - Platform E-Government Kec. Bengkalis';
               SharePlus.instance.share(ShareParams(text: text));
             },
           ),
@@ -310,7 +306,7 @@ class _TransactionReceiptPageState extends State<TransactionReceiptPage> {
                                   ),
                                   SizedBox(width: 10.w),
                                   Text(
-                                    'SiladesBeng',
+                                    'SegiDaerah',
                                     style: TextStyle(
                                       fontSize: 18.sp,
                                       fontWeight: FontWeight.w900,
@@ -620,7 +616,7 @@ class _TransactionReceiptPageState extends State<TransactionReceiptPage> {
                                       mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
                                         Text(
-                                          'SiladesBeng',
+                                          'SegiDaerah',
                                           style: TextStyle(
                                             fontSize: 13.sp,
                                             fontWeight: FontWeight.w900,
@@ -649,7 +645,7 @@ class _TransactionReceiptPageState extends State<TransactionReceiptPage> {
                               // Footer tagline
                               Center(
                                 child: Text(
-                                  'SiladesBeng - Sistem Sinergi Layanan dan Aspirasi Desa di Kabupaten Bengkalis',
+                                  'SegiDaerah - Sistem Sinergi Layanan dan Aspirasi Daerah Kecamatan Bengkalis',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 9.5.sp,
@@ -698,10 +694,9 @@ class _TransactionReceiptPageState extends State<TransactionReceiptPage> {
                 ),
               ),
 
-              // Lacak Pengiriman Button (hanya muncul jika Diantar, Sewa Mobil, atau Ambulans)
+              // Lacak Pengiriman Button (hanya muncul jika Diantar atau Sewa Mobil)
               if (widget.deliveryMethod.toLowerCase().contains('diantar') ||
-                  widget.type == 'Sewa Mobil' ||
-                  widget.type == 'Ambulans')
+                  widget.type == 'Sewa Mobil')
                 Padding(
                   padding: EdgeInsets.only(top: 12.h),
                   child: SizedBox(
@@ -722,7 +717,7 @@ class _TransactionReceiptPageState extends State<TransactionReceiptPage> {
                       },
                       icon: Icon(Icons.local_shipping_outlined, size: 20.sp),
                       label: Text(
-                        widget.type == 'Ambulans' ? 'Lacak Posisi Ambulans' : 'Lacak Pengantaran',
+                        'Lacak Pengantaran',
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5.sp),
                       ),
                       style: ElevatedButton.styleFrom(

@@ -70,6 +70,11 @@ class _PartnershipRegistrationPageState extends State<PartnershipRegistrationPag
     if (mounted) {
       setState(() {
         _kecamatans = regions;
+        if (_kecamatans.isNotEmpty) {
+          final firstKec = _kecamatans.first;
+          _selectedKecamatanId = firstKec['id'].toString();
+          _desas = (firstKec['children'] as List?) ?? [];
+        }
         _isLoadingRegions = false;
       });
     }

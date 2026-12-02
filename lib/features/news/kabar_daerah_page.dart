@@ -107,23 +107,31 @@ class KabarDaerahPage extends StatelessWidget {
                 ),
                 tabs: [
                   Tab(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.newspaper_rounded, size: 16.sp),
-                        SizedBox(width: 6.w),
-                        Text('Berita Daerah'),
-                      ],
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.newspaper_rounded, size: 16.sp),
+                          SizedBox(width: 6.w),
+                          const Text('Berita Daerah'),
+                        ],
+                      ),
                     ),
                   ),
                   Tab(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.campaign_rounded, size: 16.sp),
-                        SizedBox(width: 6.w),
-                        Text('Pengumuman'),
-                      ],
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.campaign_rounded, size: 16.sp),
+                          SizedBox(width: 6.w),
+                          const Text('Pengumuman'),
+                        ],
+                      ),
                     ),
                   ),
                 ],

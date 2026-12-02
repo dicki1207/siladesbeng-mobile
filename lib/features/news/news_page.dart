@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:siladesbeng_mobile/core/verification_guard.dart';
 import 'package:siladesbeng_mobile/services/news_service.dart';
 import 'package:siladesbeng_mobile/features/news/news_detail_page.dart';
 import 'package:siladesbeng_mobile/features/profile/event_gotong_royong_page.dart';
@@ -36,7 +37,7 @@ class _NewsPageState extends State<NewsPage> {
   List<Map<String, dynamic>> _newsList = [];
   bool _isLoading = true;
   bool _isLoggedIn = false;
-  bool _canCreateNews = false;
+  bool _isManager = false;
   final NewsService _newsService = NewsService();
 
   @override
@@ -53,16 +54,17 @@ class _NewsPageState extends State<NewsPage> {
         role == 'rw' ||
         role == 'admin' ||
         role == 'admin_rt' ||
-        role == 'admin_rw';
+        role == 'admin_rw' ||
+        role == 'admin_desa' ||
+        role == 'super_admin';
 
     if (mounted) {
       setState(() {
         _isLoggedIn = token != null && token.isNotEmpty;
-        _canCreateNews = _isLoggedIn && isOfficer;
+        _isManager = _isLoggedIn && isOfficer;
       });
     }
-    
-    // Allow all users (including guests) to see news and announcements
+
     _fetchNews();
   }
 
@@ -93,6 +95,43 @@ class _NewsPageState extends State<NewsPage> {
         _newsList = [];
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _handleWriteBerita() async {
+    if (!_isManager) {
+      final verified = await VerificationGuard.ensureVerified(
+        context,
+        serviceName: 'Kirim Berita Daerah',
+      );
+      if (!verified || !mounted) return;
+    }
+
+    final res = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const CreateNewsPage(
+          initialCategory: 'Berita',
+        ),
+      ),
+    );
+    if (res == true) {
+      _fetchNews();
+    }
+  }
+
+  Future<void> _handleOpenWorkspace() async {
+    final res = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CreateNewsPage(
+          initialCategory: widget.postCategory,
+          openWorkspaceInitially: true,
+        ),
+      ),
+    );
+    if (res == true) {
+      _fetchNews();
     }
   }
 
@@ -215,59 +254,34 @@ class _NewsPageState extends State<NewsPage> {
               ),
               iconTheme: const IconThemeData(color: Colors.white),
             ),
-      floatingActionButton: !_isLoggedIn
+      // Hindari tombol dobel pada tab Berita (aksi tulis & kiriman sudah menyatu rapi di atas)
+      floatingActionButton: (!_isLoggedIn || isBerita || !_isManager)
           ? null
-          : (isBerita
-              ? (_canCreateNews
-                  ? FloatingActionButton.extended(
-                      heroTag: 'fab_create_berita',
-                      onPressed: () async {
-                        final res = await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const CreateNewsPage(
-                              initialCategory: 'Berita',
-                            ),
-                          ),
-                        );
-                        if (res == true) {
-                          _fetchNews();
-                        }
-                      },
-                      icon: const Icon(Icons.edit_note_rounded, color: Colors.white),
-                      label: const Text(
-                        'Tulis Berita (RT/RW)',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                      backgroundColor: const Color(0xFF2563EB),
-                      elevation: 4,
-                    )
-                  : null)
-              : FloatingActionButton.extended(
-                  heroTag: 'fab_create_pengumuman',
-                  onPressed: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const EventGotongRoyongPage(),
-                      ),
-                    );
-                    _fetchNews();
-                  },
-                  icon: const Icon(Icons.campaign_rounded, color: Colors.white),
-                  label: const Text(
-                    'Buat Pengumuman (RT/RW)',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
+          : FloatingActionButton.extended(
+              heroTag: 'fab_create_pengumuman',
+              onPressed: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const EventGotongRoyongPage(),
                   ),
-                  backgroundColor: primaryColor,
-                  elevation: 4,
-                )),
+                );
+                _fetchNews();
+              },
+              icon: const Icon(
+                Icons.campaign_rounded,
+                color: Colors.white,
+              ),
+              label: const Text(
+                'Buat Pengumuman',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              backgroundColor: primaryColor,
+              elevation: 4,
+            ),
       body: RefreshIndicator(
         onRefresh: _fetchNews,
         color: primaryColor,
@@ -280,34 +294,34 @@ class _NewsPageState extends State<NewsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
 
-                  // Search bar
+                  // Search bar di posisi paling atas agar alur pencarian alami & lega
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Container(
                       decoration: BoxDecoration(
                         color: Theme.of(context).cardColor,
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: isDark
                               ? Colors.white12
-                              : Colors.grey.withValues(alpha: 0.15),
+                              : const Color(0xFFE2E8F0),
                         ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(
-                              alpha: isDark ? 0.2 : 0.04,
+                              alpha: isDark ? 0.16 : 0.03,
                             ),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
                           ),
                         ],
                       ),
                       child: TextField(
                         controller: _searchController,
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: 13.5,
                           color: isDark ? Colors.white : Colors.black87,
                         ),
                         decoration: InputDecoration(
@@ -315,13 +329,15 @@ class _NewsPageState extends State<NewsPage> {
                               ? 'Cari berita daerah...'
                               : 'Cari pengumuman desa...',
                           hintStyle: TextStyle(
-                            color: isDark ? Colors.white38 : Colors.grey[400],
-                            fontSize: 14,
+                            color: isDark
+                                ? Colors.white38
+                                : const Color(0xFF94A3B8),
+                            fontSize: 13.5,
                           ),
                           prefixIcon: Icon(
                             Icons.search_rounded,
                             color: primaryColor,
-                            size: 22,
+                            size: 20,
                           ),
                           suffixIcon: _searchController.text.isNotEmpty
                               ? IconButton(
@@ -338,8 +354,8 @@ class _NewsPageState extends State<NewsPage> {
                               : null,
                           border: InputBorder.none,
                           contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
+                            horizontal: 14,
+                            vertical: 12,
                           ),
                         ),
                         onSubmitted: (value) => _fetchNews(),
@@ -350,7 +366,147 @@ class _NewsPageState extends State<NewsPage> {
                     ),
                   ),
 
-                  const SizedBox(height: 14),
+                  // Strip Aksi Ringkas (Tulis Berita & Kiriman Saya) tanpa teks terpotong
+                  if (_isLoggedIn && isBerita)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : const Color(0xFFF0F7FF),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isDark
+                                ? Colors.white12
+                                : const Color(0xFFDBEAFE),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: _handleWriteBerita,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF2563EB),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 10,
+                                    horizontal: 10,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  elevation: 0,
+                                ),
+                                icon: const Icon(
+                                  Icons.edit_note_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text(
+                                  'Tulis Berita',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _handleOpenWorkspace,
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: isDark
+                                      ? const Color(0xFF1E293B)
+                                      : Colors.white,
+                                  foregroundColor: isDark
+                                      ? Colors.white
+                                      : const Color(0xFF1D4ED8),
+                                  side: BorderSide(
+                                    color: isDark
+                                        ? Colors.white24
+                                        : const Color(0xFFBFDBFE),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 10,
+                                    horizontal: 10,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.folder_outlined,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  _isManager
+                                      ? 'Kelola Kiriman'
+                                      : 'Kiriman Saya',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  if (_isLoggedIn && !isBerita && _isManager)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () async {
+                            final res = await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const CreateNewsPage(
+                                  initialCategory: 'Pengumuman',
+                                ),
+                              ),
+                            );
+                            if (res == true) _fetchNews();
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: primaryColor,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            elevation: 0,
+                          ),
+                          icon: const Icon(
+                            Icons.campaign_rounded,
+                            size: 18,
+                          ),
+                          label: const Text(
+                            'Buat Pengumuman Wilayah',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  const SizedBox(height: 12),
 
                   // Categories (Only for Pengumuman)
                   if (!isBerita)
@@ -514,7 +670,7 @@ class _NewsPageState extends State<NewsPage> {
                     ),
                   )
                 : SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: SliverList(
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final news = filteredNews[index];
@@ -544,6 +700,12 @@ class _NewsPageState extends State<NewsPage> {
         news['desc']?.toString() ??
         news['content']?.toString() ??
         news['description']?.toString();
+    final List<dynamic> imagesList =
+        (news['images'] is List) ? (news['images'] as List) : [];
+    final String thumbUrl = (news['image']?.toString().isNotEmpty ?? false)
+        ? news['image'].toString()
+        : (imagesList.isNotEmpty ? imagesList.first.toString() : '');
+    final bool isCancelled = news['workflow_state']?.toString() == 'cancelled';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -592,9 +754,9 @@ class _NewsPageState extends State<NewsPage> {
                     child: Stack(
                       children: [
                         CachedNetworkImage(
-                          imageUrl: (news['image']?.toString() ?? '').startsWith('http://siladesbeng')
-                              ? (news['image']?.toString() ?? '').replaceFirst('http://', 'https://')
-                              : (news['image']?.toString() ?? ''),
+                          imageUrl: thumbUrl.startsWith('http://siladesbeng')
+                              ? thumbUrl.replaceFirst('http://', 'https://')
+                              : thumbUrl,
                           cacheManager: CustomCacheManager(),
                           height: 95,
                           width: 95,
@@ -602,11 +764,46 @@ class _NewsPageState extends State<NewsPage> {
                           memCacheWidth: 500,
                           httpHeaders: const {
                             'Referer': 'https://siladesbeng.inovasia.site/',
-                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+                            'User-Agent':
+                                'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
                           },
-                          placeholder: (ctx, url) => Container(color: Colors.grey[200]),
-                          errorWidget: (ctx, url, err) => const Icon(Icons.broken_image, color: Colors.grey),
+                          placeholder: (ctx, url) =>
+                              Container(color: Colors.grey[200]),
+                          errorWidget: (ctx, url, err) => Container(
+                            height: 95,
+                            width: 95,
+                            color: primaryColor.withValues(alpha: 0.08),
+                            child: Icon(
+                              isBerita
+                                  ? Icons.newspaper_rounded
+                                  : Icons.campaign_rounded,
+                              color: primaryColor,
+                            ),
+                          ),
                         ),
+                        if (imagesList.length > 1)
+                          Positioned(
+                            bottom: 4,
+                            right: 4,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.65),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '${imagesList.length} Foto',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -629,28 +826,42 @@ class _NewsPageState extends State<NewsPage> {
                                 vertical: 2.5,
                               ),
                               decoration: BoxDecoration(
-                                color: badgeColor.withValues(alpha: 0.12),
+                                color: (isCancelled
+                                        ? Colors.redAccent
+                                        : badgeColor)
+                                    .withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
-                                  color: badgeColor.withValues(alpha: 0.25),
+                                  color: (isCancelled
+                                          ? Colors.redAccent
+                                          : badgeColor)
+                                      .withValues(alpha: 0.25),
                                 ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
-                                    isBerita
-                                        ? Icons.newspaper_rounded
-                                        : _getCategoryIcon(categoryName),
+                                    isCancelled
+                                        ? Icons.cancel_outlined
+                                        : (isBerita
+                                            ? Icons.newspaper_rounded
+                                            : _getCategoryIcon(categoryName)),
                                     size: 11,
-                                    color: badgeColor,
+                                    color: isCancelled
+                                        ? Colors.redAccent
+                                        : badgeColor,
                                   ),
                                   const SizedBox(width: 3),
                                   Flexible(
                                     child: Text(
-                                      categoryName,
+                                      isCancelled
+                                          ? 'Dibatalkan'
+                                          : categoryName,
                                       style: TextStyle(
-                                        color: badgeColor,
+                                        color: isCancelled
+                                            ? Colors.redAccent
+                                            : badgeColor,
                                         fontSize: 10,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -713,11 +924,13 @@ class _NewsPageState extends State<NewsPage> {
                         Text(
                           description.replaceAll('\n', ' ').trim(),
                           style: TextStyle(
-                            fontSize: 11.5,
-                            color: isDark ? Colors.white54 : Colors.grey[600],
-                            height: 1.25,
+                            fontSize: 12,
+                            color: isDark
+                                ? Colors.white54
+                                : const Color(0xFF64748B),
+                            height: 1.35,
                           ),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ] else ...[
@@ -729,12 +942,15 @@ class _NewsPageState extends State<NewsPage> {
                               color: primaryColor.withValues(alpha: 0.8),
                             ),
                             const SizedBox(width: 4),
-                            Text(
-                              news['author']?.toString() ?? 'Pemerintah Desa',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: primaryColor.withValues(alpha: 0.8),
-                                fontWeight: FontWeight.w500,
+                            Expanded(
+                              child: Text(
+                                news['author']?.toString() ?? 'Pemerintah Desa',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: primaryColor.withValues(alpha: 0.8),
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ),
                           ],

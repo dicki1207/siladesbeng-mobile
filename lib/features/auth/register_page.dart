@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:siladesbeng_mobile/core/api_config.dart';
 import 'package:siladesbeng_mobile/features/auth/register_otp_page.dart';
 
 class RegisterPage extends StatefulWidget {
@@ -38,16 +39,28 @@ class _RegisterPageState extends State<RegisterPage> {
     setState(() => _isLoadingRegions = true);
     try {
       final res = await http.get(
-        Uri.parse('https://siladesbeng.inovasia.site/api/kemitraan/regions'),
+        Uri.parse('${ApiConfig.baseUrl}/api/kemitraan/regions'),
       );
       final data = json.decode(res.body);
       if (data['status'] == 'success') {
+        final List<dynamic> allKecamatan = (data['data'] as List?) ?? [];
+        // Fokuskan ke Kecamatan Bengkalis sesuai aturan validasi backend
+        final bengkalisOnly = allKecamatan.where((k) {
+          final name = (k['name'] ?? '').toString().toLowerCase();
+          return name.contains('bengkalis');
+        }).toList();
+        final resolvedKecamatan =
+            bengkalisOnly.isNotEmpty ? bengkalisOnly : allKecamatan;
+
         if (mounted) {
           setState(() {
-            _kecamatanList = data['data'];
+            _kecamatanList = resolvedKecamatan;
             if (_kecamatanList.isNotEmpty) {
               _selectedKecamatanId = _kecamatanList.first['id'].toString();
-              _desaList = _kecamatanList.first['children'] ?? [];
+              _desaList = (_kecamatanList.first['children'] as List?) ?? [];
+              _selectedDesaId = _desaList.isNotEmpty
+                  ? _desaList.first['id'].toString()
+                  : null;
             }
           });
         }
@@ -60,21 +73,65 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   Future<void> _submit() async {
+    final name = _nameController.text.trim();
+    final username = _usernameController.text.trim();
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim();
+    final password = _passwordController.text;
+    final passwordConfirm = _passwordConfirmController.text;
+
+    if (name.isEmpty || username.isEmpty || email.isEmpty || phone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mohon lengkapi nama, username, email, dan nomor telepon.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    if (_selectedDesaId == null || _selectedDesaId!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mohon pilih Desa / Kelurahan terlebih dahulu.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    if (password.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kata sandi minimal 8 karakter.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    if (password != passwordConfirm) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Konfirmasi kata sandi tidak cocok.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     try {
-      final url = Uri.parse('https://siladesbeng.inovasia.site/api/register');
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/register');
       final body = {
-        'email': _emailController.text,
-        'password': _passwordController.text,
+        'email': email,
+        'password': password,
         'nik': '-',
-        'username': _usernameController.text,
-        'name': _nameController.text,
-        'phone': _phoneController.text,
+        'username': username,
+        'name': name,
+        'phone': phone,
         'address': '-',
         'gender': 'laki-laki',
-        'region_id': _selectedDesaId ?? '1',
-        'password_confirmation': _passwordConfirmController.text,
+        'region_id': _selectedDesaId!,
+        'password_confirmation': passwordConfirm,
       };
 
       final response = await http.post(
@@ -135,16 +192,20 @@ class _RegisterPageState extends State<RegisterPage> {
     bool obscureText = false,
     Widget? suffixIcon,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withAlpha(5),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -173,16 +234,20 @@ class _RegisterPageState extends State<RegisterPage> {
     required List<DropdownMenuItem<String>> items,
     required void Function(String?) onChanged,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withAlpha(5),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -220,20 +285,19 @@ class _RegisterPageState extends State<RegisterPage> {
         foregroundColor: Colors.white,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Daftar Akun Baru',
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
             Text(
-              'Silakan lengkapi data diri Anda di bawah ini dengan benar.',
-              style: TextStyle(color: Colors.grey[600]),
+              'Lengkapi data diri Anda di bawah ini untuk membuat akun warga SegiDaerah.',
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                color: Colors.grey[600],
+              ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
 
             _buildTextField(
               controller: _nameController,

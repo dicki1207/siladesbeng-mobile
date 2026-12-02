@@ -524,9 +524,13 @@ class _SaldoAlamatPageState extends State<SaldoAlamatPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Pengajuan Dana',
-                style: TextStyle(fontSize: 15.sp, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+              Expanded(
+                child: Text(
+                  'Pengajuan Dana',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 15.sp, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                ),
               ),
               if (_saldo >= 20000)
                 InkWell(
@@ -668,10 +672,15 @@ class _SaldoAlamatPageState extends State<SaldoAlamatPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Alamat Tersimpan',
-                style: TextStyle(fontSize: 15.sp, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+              Expanded(
+                child: Text(
+                  'Alamat Tersimpan',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 15.sp, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                ),
               ),
+              SizedBox(width: 8.w),
               InkWell(
                 onTap: () => _openFormAlamat(),
                 borderRadius: BorderRadius.circular(8.r),
@@ -801,9 +810,14 @@ class _SaldoAlamatPageState extends State<SaldoAlamatPage> {
                       SizedBox(height: 8.h),
 
                       // Baris Aksi
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 4.w,
+                          runSpacing: 4.h,
+                          children: [
                           if (!isUtama) ...[
                             InkWell(
                               onTap: () => _setAlamatUtama(a['id']),
@@ -838,7 +852,8 @@ class _SaldoAlamatPageState extends State<SaldoAlamatPage> {
                               ),
                             ),
                           ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),

@@ -1042,7 +1042,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                     Text(
                       _nameController.text.isNotEmpty
                           ? _nameController.text
-                          : 'Warga SiladesBeng',
+                          : 'Warga SegiDaerah',
                       style: TextStyle(
                         fontSize: 14.sp,
                         fontWeight: FontWeight.w800,

@@ -62,27 +62,34 @@ class PartnershipPage extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 4,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: primaryBlue,
-                        borderRadius: BorderRadius.circular(2.r),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 4,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: primaryBlue,
+                          borderRadius: BorderRadius.circular(2.r),
+                        ),
                       ),
-                    ),
-                    SizedBox(width: 8.w),
-                    Text(
-                      '3 Langkah Mudah Bergabung',
-                      style: TextStyle(
-                        fontSize: 16.sp,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      SizedBox(width: 8.w),
+                      Expanded(
+                        child: Text(
+                          '3 Langkah Mudah Bergabung',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16.sp,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+                SizedBox(width: 8.w),
                 Text(
                   'Ketuk kartu',
                   style: TextStyle(
@@ -101,27 +108,34 @@ class PartnershipPage extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 4,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: primaryBlue,
-                        borderRadius: BorderRadius.circular(2.r),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 4,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: primaryBlue,
+                          borderRadius: BorderRadius.circular(2.r),
+                        ),
                       ),
-                    ),
-                    SizedBox(width: 8.w),
-                    Text(
-                      'Keuntungan Kemitraan Desa',
-                      style: TextStyle(
-                        fontSize: 16.sp,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      SizedBox(width: 8.w),
+                      Expanded(
+                        child: Text(
+                          'Keuntungan Kemitraan Desa',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16.sp,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+                SizedBox(width: 8.w),
                 Text(
                   'Lihat detail',
                   style: TextStyle(
@@ -263,7 +277,7 @@ class PartnershipPage extends StatelessWidget {
         'title': 'Aktif',
         'sub': 'Kelola RT/RW & layanan',
         'detail':
-            'Sistem SilaDesBeng untuk desa Anda resmi aktif! Seluruh perangkat desa dan pengelola BUMDes kini siap melayani warga dengan lebih modern.',
+            'Sistem SegiDaerah untuk desa Anda resmi aktif! Seluruh perangkat desa dan pengelola BUMDes kini siap melayani warga dengan lebih modern.',
         'icon': Icons.rocket_launch_rounded,
         'color': const Color(0xFF10B981),
       },
@@ -348,13 +362,13 @@ class PartnershipPage extends StatelessWidget {
     final benefits = [
       {
         'title': 'Layanan BUMDes',
-        'desc': 'Sewa alat, mobil, gas, dan pasar daerah.',
+        'desc': 'Sewa alat, transportasi, gas, dan fasilitas desa.',
         'icon': Icons.domain_rounded,
         'color': const Color(0xFF0EA5E9),
         'highlights': [
-          'Digitalisasi unit usaha BUMDes (Gas LPG, sewa tenda/alat, rental mobil desa, dan pasar produk lokal warga).',
+          'Digitalisasi unit usaha BUMDes (Gas LPG, sewa tenda/alat, rental mobil desa, dan fasilitas umum).',
           'Sistem pencatatan transaksi otomatis, transparan, dan mengurangi selisih kas fisik.',
-          'Membuka saluran penjualan online untuk meningkatkan Pendapatan Asli Desa (PADes).',
+          'Membuka saluran pemesanan online untuk meningkatkan Pendapatan Asli Desa (PADes).',
         ],
       },
       {
@@ -368,14 +382,14 @@ class PartnershipPage extends StatelessWidget {
         ],
       },
       {
-        'title': 'Laporan Real-Time',
-        'desc': 'Rekapitulasi otomatis dalam dasbor desa.',
+        'title': 'Kabar & Rekap Desa',
+        'desc': 'Publikasi informasi & rekap layanan otomatis.',
         'icon': Icons.query_stats_rounded,
         'color': const Color(0xFF10B981),
         'highlights': [
-          'Dasbor eksekutif khusus Kepala Desa untuk memantau pendapatan BUMDes dan aktivitas warga kapan saja dari HP.',
-          'Fitur pelaporan pengaduan warga dengan tracking status penanganan yang cepat dan terbuka.',
-          'Rekapitulasi data siap ekspor untuk laporan pertanggungjawaban desa ke kecamatan dan kabupaten.',
+          'Dasbor khusus Admin Desa untuk memantau pendapatan unit BUMDes dan aktivitas layanan warga secara terstruktur.',
+          'Alur redaksi kabar daerah dan pengumuman resmi tingkat RT, RW, dan Desa yang terverifikasi.',
+          'Rekapitulasi transaksi layanan desa siap ditinjau untuk transparansi pengelolaan BUMDes.',
         ],
       },
       {
@@ -509,19 +523,23 @@ class PartnershipPage extends StatelessWidget {
             ),
           ],
         ),
-        padding: EdgeInsets.symmetric(vertical: 16.h),
+        padding: EdgeInsets.symmetric(vertical: 16.h, horizontal: 16.w),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(Icons.how_to_reg_rounded, color: Colors.white, size: 22.sp),
             SizedBox(width: 8.w),
-            Text(
-              desaHasAdmin ? 'Ajukan Pembuatan Akun RT/RW' : 'Daftarkan Desa Sekarang',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 15.sp,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.3,
+            Flexible(
+              child: Text(
+                desaHasAdmin ? 'Ajukan Pembuatan Akun RT/RW' : 'Daftarkan Desa Sekarang',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15.sp,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.3,
+                ),
               ),
             ),
           ],
@@ -586,7 +604,7 @@ class PartnershipPage extends StatelessWidget {
               ),
               SizedBox(height: 14.h),
               Text(
-                'SilaDesBeng (Sistem Informasi Layanan Desa Terpadu Bengkalis) dirancang khusus untuk memajukan tata kelola desa di era digital.',
+                'SegiDaerah (Sistem Sinergi Layanan dan Aspirasi Daerah Kecamatan Bengkalis) dirancang khusus untuk memajukan tata kelola desa di era digital.',
                 style: TextStyle(
                   fontSize: 13.sp,
                   color: isDark ? Colors.white70 : const Color(0xFF334155),

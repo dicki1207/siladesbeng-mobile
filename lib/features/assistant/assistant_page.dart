@@ -28,7 +28,7 @@ class _AssistantPageState extends State<AssistantPage> {
   _messages.add({
    'isUser': false,
    'text':
-     'Halo! Saya Asisten Virtual SegiDaerah 🤖\n\nAda yang bisa saya bantu terkait layanan sewa transportasi, sewa alat, gas LPG, pasar daerah, atau fasilitas umum di Kecamatan Bengkalis? Silakan tanyakan langsung ✨.',
+     'Halo! Saya Asisten Virtual SegiDaerah.\n\nAda yang bisa saya bantu terkait layanan sewa transportasi, sewa alat, gas LPG, atau fasilitas umum di Kecamatan Bengkalis? Silakan tanyakan langsung.',
    'time':
      '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
   });
@@ -74,9 +74,9 @@ class _AssistantPageState extends State<AssistantPage> {
 
   try {
    final prefs = await SharedPreferences.getInstance();
-   final token = prefs.getString('auth_token');
+   final token = prefs.getString('auth_token') ?? prefs.getString('token');
 
-   // Siapkan history untuk context percakapan
+   // Siapkan history untuk context percakapan (dibatasi <=16 sesuai aturan max:20 backend)
    List<Map<String, String>> history = _messages
      .map(
       (m) => {
@@ -90,15 +90,22 @@ class _AssistantPageState extends State<AssistantPage> {
    if (history.isNotEmpty) {
     history.removeLast();
    }
+   if (history.length > 16) {
+    history = history.sublist(history.length - 16);
+   }
+
+   final headers = <String, String>{
+    'Accept': 'application/json',
+    'Content-Type': 'application/json',
+   };
+   if (token != null && token.isNotEmpty) {
+    headers['Authorization'] = 'Bearer $token';
+   }
 
    final response = await http
      .post(
       Uri.parse('${ApiConfig.baseUrl}/api/chatbot'),
-      headers: {
-       'Accept': 'application/json',
-       'Content-Type': 'application/json',
-       if (token != null) 'Authorization': 'Bearer $token',
-      },
+      headers: headers,
       body: json.encode({'message': text, 'history': history}),
      )
      .timeout(const Duration(seconds: 30));
@@ -109,8 +116,16 @@ class _AssistantPageState extends State<AssistantPage> {
     _isTyping = false;
    });
 
+   dynamic parsed;
+   try {
+    parsed = json.decode(response.body);
+   } catch (_) {
+    parsed = null;
+   }
+   final Map<String, dynamic> data =
+     parsed is Map<String, dynamic> ? parsed : <String, dynamic>{};
+
    if (response.statusCode == 200) {
-    final data = json.decode(response.body);
     setState(() {
      _messages.add({
       'isUser': false,
@@ -119,17 +134,36 @@ class _AssistantPageState extends State<AssistantPage> {
         '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
      });
     });
-   } else {
-    // Backend sekarang selalu mengirim 'reply' bahkan saat fallback
-    final data = json.decode(response.body);
-    final replyText =
-      data['reply'] ??
-      data['error'] ??
-      'Maaf, terjadi kesalahan. Coba lagi nanti ya.';
+   } else if (response.statusCode == 401) {
     setState(() {
      _messages.add({
       'isUser': false,
-      'text': replyText,
+      'text':
+        'Sesi login Anda telah berakhir. Silakan login kembali di menu Profil untuk memakai Asisten Virtual.',
+      'time':
+        '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
+     });
+    });
+   } else if (response.statusCode == 429) {
+    setState(() {
+     _messages.add({
+      'isUser': false,
+      'text':
+        'Terlalu banyak pesan dalam waktu singkat. Mohon tunggu sebentar sebelum mengirim pesan berikutnya.',
+      'time':
+        '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
+     });
+    });
+   } else {
+    final replyText =
+      data['reply'] ??
+      data['error'] ??
+      data['message'] ??
+      'Maaf, layanan Asisten Virtual sedang sibuk (HTTP ${response.statusCode}). Coba lagi sebentar ya.';
+    setState(() {
+     _messages.add({
+      'isUser': false,
+      'text': replyText.toString(),
       'time':
         '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
      });
@@ -142,7 +176,7 @@ class _AssistantPageState extends State<AssistantPage> {
     _messages.add({
      'isUser': false,
      'text':
-       'Waktu tunggu habis. Server AI mungkin sedang sibuk. Coba lagi dalam beberapa saat ya ',
+       'Waktu tunggu habis. Server AI mungkin sedang sibuk. Coba lagi dalam beberapa saat ya.',
      'time':
        '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
     });
@@ -171,7 +205,7 @@ class _AssistantPageState extends State<AssistantPage> {
    backgroundColor: isDark ? AppTheme.bgDark : const Color(0xFFF8FAFC),
    appBar: AppBar(
     title: Text(
-     'SiladesBeng Assistant',
+     'SegiDaerah Assistant',
      style: GoogleFonts.inter(
       fontSize: 17.sp,
       fontWeight: FontWeight.w600,

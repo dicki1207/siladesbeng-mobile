@@ -609,7 +609,16 @@ class NotificationDetailPage extends StatelessWidget {
                         onPressed: () => _navigateToNews(context),
                       ),
                     ),
-                  ] else if (['status_berubah', 'status_update', 'pembayaran_masuk', 'pengajuan_selesai', 'delivery_proof'].contains(notification.type)) ...[
+                  ] else if ([
+                        'status_berubah',
+                        'status_update',
+                        'pembayaran_masuk',
+                        'pengajuan_selesai',
+                        'delivery_proof',
+                      ].contains(notification.type) ||
+                      (notification.link != null &&
+                          (notification.link!.contains('activity') ||
+                              notification.link!.contains('order=')))) ...[
                     const SizedBox(height: 18),
                     SizedBox(
                       width: double.infinity,
@@ -625,9 +634,9 @@ class NotificationDetailPage extends StatelessWidget {
                         ),
                         icon: const Icon(Icons.receipt_long_rounded, size: 20),
                         label: Text(
-                          notification.title.toLowerCase().contains('menunggu') 
-                              ? 'LANJUT KE PEMBAYARAN' 
-                              : 'LIHAT RIWAYAT TRANSAKSI',
+                          notification.title.toLowerCase().contains('menunggu')
+                              ? 'LANJUT KE PEMBAYARAN'
+                              : 'LIHAT RIWAYAT AKTIVITAS',
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13.5,
@@ -651,7 +660,7 @@ class NotificationDetailPage extends StatelessWidget {
 
             const SizedBox(height: 20),
 
-            // Info Card Sila-DesBeng
+            // Info Card SegiDaerah
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(16),
@@ -690,7 +699,7 @@ class NotificationDetailPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Sistem Informasi Sila-DesBeng',
+                          'Sistem Informasi SegiDaerah',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13,

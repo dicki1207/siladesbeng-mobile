@@ -854,14 +854,18 @@ class _DomicileTransferPageState extends State<DomicileTransferPage> {
                         size: 20.sp,
                       ),
                       SizedBox(width: 8.w),
-                      Text(
-                        'Tahapan Handshake Protocol',
-                        style: TextStyle(
-                          fontSize: 14.sp,
-                          fontWeight: FontWeight.w800,
-                          color: isDark
-                              ? Colors.white
-                              : const Color(0xFF0F172A),
+                      Expanded(
+                        child: Text(
+                          'Tahapan Handshake Protocol',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14.sp,
+                            fontWeight: FontWeight.w800,
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
+                          ),
                         ),
                       ),
                     ],
@@ -1405,12 +1409,16 @@ class _DomicileTransferPageState extends State<DomicileTransferPage> {
                         children: [
                           Icon(Icons.send_rounded, size: 17.sp),
                           SizedBox(width: 8.w),
-                          Text(
-                            'Ajukan Pindah Sekarang',
-                            style: TextStyle(
-                              fontSize: 14.sp,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.2,
+                          Flexible(
+                            child: Text(
+                              'Ajukan Pindah Sekarang',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14.sp,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.2,
+                              ),
                             ),
                           ),
                         ],

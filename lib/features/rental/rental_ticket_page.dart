@@ -36,7 +36,7 @@ class RentalTicketPage extends StatelessWidget {
       cleanPhone = '62${cleanPhone.substring(1)}';
     }
     final msg = driverName != null
-        ? 'Halo Pak Supir ($driverName), saya $renterName yang memesan $itemName melalui SilaDesBeng. Ingin konfirmasi jadwal dan titik penjemputan.'
+        ? 'Halo Pak Supir ($driverName), saya $renterName yang memesan $itemName melalui SegiDaerah. Ingin konfirmasi jadwal dan titik penjemputan.'
         : 'Halo Pengurus BUMDes, saya $renterName ingin konfirmasi pemesanan sewa: $itemName.';
     final url = Uri.parse('https://wa.me/$cleanPhone?text=${Uri.encodeComponent(msg)}');
     try {
@@ -129,11 +129,11 @@ class RentalTicketPage extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.share),
             onPressed: () {
-              final text = 'Bukti Transaksi Sewa $itemName - SilaDesBeng\n\n'
+              final text = 'Bukti Transaksi Sewa $itemName - SegiDaerah\n\n'
                   'No. Ref: $refNumber\n'
                   'Lama Sewa: $durationDays Hari\n'
                   'Total Harga: Rp $totalPrice\n\n'
-                  'SiladesBeng - Platform E-Government Kab. Bengkalis';
+                  'SegiDaerah - Platform E-Government Kec. Bengkalis';
               SharePlus.instance.share(ShareParams(text: text));
             },
           ),
@@ -199,7 +199,7 @@ class RentalTicketPage extends StatelessWidget {
                           SizedBox(width: 10.w),
                           // Nama SiladesBeng
                           Text(
-                            'SiladesBeng',
+                            'SegiDaerah',
                             style: TextStyle(
                               fontSize: 18.sp,
                               fontWeight: FontWeight.bold,
@@ -347,7 +347,7 @@ class RentalTicketPage extends StatelessWidget {
                         child: Column(
                           children: [
                             Text(
-                              'SiladesBeng',
+                              'SegiDaerah',
                               style: TextStyle(
                                 fontSize: 14.sp,
                                 fontWeight: FontWeight.bold,
@@ -373,7 +373,7 @@ class RentalTicketPage extends StatelessWidget {
                       // ===== FOOTER TAGLINE =====
                       Center(
                         child: Text(
-                          'SiladesBeng - Sistem Sinergi Layanan dan Aspirasi Desa di Kabupaten Bengkalis',
+                          'SegiDaerah - Sistem Sinergi Layanan dan Aspirasi Daerah Kecamatan Bengkalis',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w600, color: labelColor),
                         ),
@@ -381,7 +381,7 @@ class RentalTicketPage extends StatelessWidget {
                       SizedBox(height: 6.h),
                       Center(
                         child: Text(
-                          'Dokumen ini dicetak otomatis oleh Sistem SilaDesBeng\ndan sah tanpa tanda tangan basah.',
+                          'Dokumen ini dicetak otomatis oleh Sistem SegiDaerah\ndan sah tanpa tanda tangan basah.',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 9.sp, color: labelColor.withAlpha(180)),
                         ),

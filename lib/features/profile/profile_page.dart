@@ -13,6 +13,7 @@ import 'package:siladesbeng_mobile/features/auth/login_page.dart';
 import 'package:siladesbeng_mobile/features/profile/info/about_page.dart';
 import 'package:siladesbeng_mobile/features/profile/info/help_faq_page.dart';
 import 'package:siladesbeng_mobile/features/profile/verification/verification_page.dart';
+import 'package:siladesbeng_mobile/core/api_config.dart';
 import 'package:siladesbeng_mobile/core/verification_guard.dart';
 import 'package:siladesbeng_mobile/features/profile/mutation/domicile_transfer_page.dart';
 import 'package:siladesbeng_mobile/features/admin/admin_portal_page.dart';
@@ -42,6 +43,7 @@ class _ProfilePageState extends State<ProfilePage> {
   String? _imagePath;
   String? _imageUrl;
   bool _isVerified = false;
+  String _verificationStatus = 'unverified';
   bool _desaHasAdmin = false;
   String _userRole = 'warga';
 
@@ -110,6 +112,9 @@ class _ProfilePageState extends State<ProfilePage> {
       _imagePath = prefs.getString('profile_image');
       _imageUrl = prefs.getString('profile_image_url');
       _isVerified = prefs.getBool('is_verified') ?? false;
+      _verificationStatus = _isVerified
+          ? 'verified'
+          : (prefs.getString(VerificationGuard.statusPrefsKey) ?? 'unverified');
       _userRole = prefs.getString('user_role') ?? 'warga';
     });
 
@@ -120,7 +125,7 @@ class _ProfilePageState extends State<ProfilePage> {
     // Verifikasi token ke server di latar belakang
     try {
       final response = await http.get(
-        Uri.parse('https://siladesbeng.inovasia.site/api/user'),
+        Uri.parse('${ApiConfig.baseUrl}/api/user'),
         headers: {
           'Authorization': 'Bearer $token',
           'Accept': 'application/json',
@@ -148,6 +153,7 @@ class _ProfilePageState extends State<ProfilePage> {
           // "punya NIK = terverifikasi" dibuang: NIK bisa diisi sendiri saat
           // daftar atau diinput admin tanpa pernah lewat KYC.
           final isVerified = VerificationGuard.isVerifiedFromApi(user);
+          final verificationStatus = VerificationGuard.statusFromApi(user);
 
           final userNik = user['nik']?.toString() ?? '';
           final userAddress =
@@ -170,6 +176,7 @@ class _ProfilePageState extends State<ProfilePage> {
           await prefs.setString('profile_desa', userDesa.toString());
           
           await prefs.setBool('is_verified', isVerified);
+          await prefs.setString(VerificationGuard.statusPrefsKey, verificationStatus);
           // Sebelumnya 'is_blocked' tidak pernah ditulis di mana pun, jadi
           // gerbang "pindah domisili" di beranda selalu mati.
           await prefs.setBool(
@@ -201,6 +208,7 @@ class _ProfilePageState extends State<ProfilePage> {
               _address = userAddress;
               _desa = userDesa.toString();
               _isVerified = isVerified;
+              _verificationStatus = verificationStatus;
               _desaHasAdmin = fetchedDesaHasAdmin;
               _userRole = user['role'] ?? _userRole;
               if (data['data']['avatar_url'] != null) {
@@ -224,6 +232,7 @@ class _ProfilePageState extends State<ProfilePage> {
     await prefs.remove('profile_image');
     await prefs.remove('user_role');
     await prefs.remove('is_verified');
+    await prefs.remove(VerificationGuard.statusPrefsKey);
     await prefs.remove('has_seen_profile_tour');
     if (!context.mounted) return;
 
@@ -437,7 +446,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       textAlign: TextAlign.center,
                     ),
                     Text(
-                      'KTP DIGITAL - SILADESBENG',
+                      'KTP DIGITAL - SEGIDAERAH',
                       style: TextStyle(
                         fontSize: 10.sp,
                         fontWeight: FontWeight.w900,
@@ -779,12 +788,16 @@ class _ProfilePageState extends State<ProfilePage> {
                                 color: Color(0xFF2563EB),
                               ),
                               SizedBox(width: 5.w),
-                              Text(
-                                'KTP Digital Terverifikasi',
-                                style: TextStyle(
-                                  fontSize: 11.sp,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF2563EB),
+                              Flexible(
+                                child: Text(
+                                  'KTP Digital Terverifikasi',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.sp,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF2563EB),
+                                  ),
                                 ),
                               ),
                               SizedBox(width: 4.w),
@@ -792,6 +805,80 @@ class _ProfilePageState extends State<ProfilePage> {
                                 Icons.arrow_forward_ios_rounded,
                                 size: 9.sp,
                                 color: Color(0xFF2563EB),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (_verificationStatus == 'pending')
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 10.w,
+                            vertical: 4.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0284C7).withAlpha(20),
+                            borderRadius: BorderRadius.circular(20.r),
+                            border: Border.all(
+                              color: const Color(0xFF0284C7).withAlpha(65),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.hourglass_top_rounded,
+                                size: 13.sp,
+                                color: const Color(0xFF0284C7),
+                              ),
+                              SizedBox(width: 5.w),
+                              Flexible(
+                                child: Text(
+                                  'Menunggu Verifikasi Admin Desa',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.sp,
+                                    fontWeight: FontWeight.bold,
+                                    color: const Color(0xFF0284C7),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (_verificationStatus == 'rejected')
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 10.w,
+                            vertical: 4.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.redAccent.withAlpha(20),
+                            borderRadius: BorderRadius.circular(20.r),
+                            border: Border.all(
+                              color: Colors.redAccent.withAlpha(70),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 13.sp,
+                                color: Colors.redAccent,
+                              ),
+                              SizedBox(width: 5.w),
+                              Flexible(
+                                child: Text(
+                                  'Verifikasi Ditolak • Ajukan Ulang',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.sp,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.redAccent,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -815,15 +902,19 @@ class _ProfilePageState extends State<ProfilePage> {
                               Icon(
                                 Icons.shield_outlined,
                                 size: 13.sp,
-                                color: Color(0xFFD97706),
+                                color: const Color(0xFFD97706),
                               ),
                               SizedBox(width: 5.w),
-                              Text(
-                                'Belum Terverifikasi • Klik Disini',
-                                style: TextStyle(
-                                  fontSize: 11.sp,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFFD97706),
+                              Flexible(
+                                child: Text(
+                                  'Belum Terverifikasi • Klik Disini',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.sp,
+                                    fontWeight: FontWeight.bold,
+                                    color: const Color(0xFFD97706),
+                                  ),
                                 ),
                               ),
                             ],
@@ -842,7 +933,9 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Widget _buildTopHeroHeader(BuildContext context) {
     final primaryColor = Theme.of(context).primaryColor;
-    final topPadding = MediaQuery.of(context).padding.top;
+    final topPadding = MediaQuery.paddingOf(context).top > 0
+        ? MediaQuery.paddingOf(context).top
+        : MediaQuery.viewPaddingOf(context).top;
 
     return Container(
       width: double.infinity,
@@ -910,29 +1003,35 @@ class _ProfilePageState extends State<ProfilePage> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Profil Saya',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 22.sp,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.3,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Profil Saya',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 22.sp,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.3,
+                        ),
                       ),
-                    ),
-                    SizedBox(height: 4.h),
-                    Text(
-                      'Kabupaten Bengkalis',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.85),
-                        fontSize: 13.sp,
-                        fontWeight: FontWeight.w500,
+                      SizedBox(height: 4.h),
+                      Text(
+                        'Kecamatan Bengkalis',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 13.sp,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -1084,51 +1183,93 @@ class _ProfilePageState extends State<ProfilePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (_isLoggedIn) ...[
+                    _buildSectionHeader(
+                      context,
+                      'Aktivitas & Akun',
+                    ),
+                    SizedBox(height: 12.h),
+                    _buildMenuGroup(context, [
+                      _buildMenuTile(
+                        context,
+                        icon: Icons.receipt_long_rounded,
+                        title: 'Riwayat Aktivitas',
+                        targetPage: const TransactionHistoryPage(),
+                        isFirst: true,
+                        isLast: false,
+                      ),
+                      if (_userRole == 'rt' || _userRole == 'rw' || _userRole == 'admin')
+                        _buildMenuTile(
+                          context,
+                          icon: Icons.admin_panel_settings_rounded,
+                          title: 'Portal Pengurus RT / RW',
+                          subtitle: 'Layanan administrasi & pengurus wilayah',
+                          targetPage: const AdminPortalPage(),
+                          isFirst: false,
+                          isLast: false,
+                        ),
+                      _buildMenuTile(
+                        context,
+                        icon: Icons.swap_horiz_rounded,
+                        title: 'Mutasi Domisili',
+                        subtitle: 'Pindah domisili desa / alamat',
+                        targetPage: const DomicileTransferPage(),
+                        isFirst: false,
+                        isLast: false,
+                        onTapOverride: !_isVerified
+                            ? () {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Anda belum terverifikasi. Silakan lakukan Aktivasi Akun terlebih dahulu untuk menggunakan fitur Mutasi.'),
+                                    backgroundColor: Colors.orange,
+                                  ),
+                                );
+                              }
+                            : null,
+                      ),
+                      _buildMenuTile(
+                        context,
+                        icon: Icons.manage_accounts_rounded,
+                        title: 'Edit Profil & Data Diri',
+                        targetPage: const EditProfilePage(),
+                        isFirst: false,
+                        isLast: false,
+                      ),
+                      _buildMenuTile(
+                        context,
+                        icon: Icons.shield_rounded,
+                        title: 'Keamanan & Kata Sandi',
+                        targetPage: const ChangePasswordPage(),
+                        isFirst: false,
+                        isLast: false,
+                      ),
+                      _buildMenuTile(
+                        context,
+                        icon: Icons.account_balance_wallet_rounded,
+                        title: 'Saldo & Alamat',
+                        subtitle: 'Saldo pengembalian dana & buku alamat',
+                        targetPage: const SaldoAlamatPage(),
+                        isFirst: false,
+                        isLast: true,
+                      ),
+                    ]),
+                    SizedBox(height: 24.h),
+                  ],
                   _buildSectionHeader(
                     context,
-                    'Aktivitas & Mutasi Domisili',
+                    'Informasi & Kemitraan Desa',
                   ),
                   SizedBox(height: 12.h),
                   _buildMenuGroup(context, [
                     _buildMenuTile(
                       context,
-                      icon: Icons.receipt_long_rounded,
-                      title: 'Riwayat Aktivitas',
-                      targetPage: const TransactionHistoryPage(),
+                      icon: Icons.account_tree_rounded,
+                      iconColor: const Color(0xFF0284C7),
+                      title: 'Profil & Struktur Desa',
+                      subtitle: 'Bagan tata kerja & perangkat desa',
+                      targetPage: const RegionDirectoryPage(),
                       isFirst: true,
                       isLast: false,
-                      onTapOverride: !_isLoggedIn ? () => _navigateToLogin() : null,
-                    ),
-                    if (_userRole == 'rt' || _userRole == 'rw' || _userRole == 'admin')
-                      _buildMenuTile(
-                        context,
-                        icon: Icons.admin_panel_settings_rounded,
-                        title: 'Portal Pengurus RT / RW',
-                        subtitle: 'Layanan administrasi & pengurus wilayah',
-                        targetPage: const AdminPortalPage(),
-                        isFirst: false,
-                        isLast: false,
-                      ),
-                    _buildMenuTile(
-                      context,
-                      icon: Icons.swap_horiz_rounded,
-                      title: 'Mutasi Domisili',
-                      subtitle: 'Pindah domisili desa / alamat',
-                      targetPage: const DomicileTransferPage(),
-                      isFirst: false,
-                      isLast: false,
-                      onTapOverride: !_isLoggedIn
-                          ? () => _navigateToLogin()
-                          : (!_isVerified
-                              ? () {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Anda belum terverifikasi. Silakan lakukan Aktivasi Akun terlebih dahulu untuk menggunakan fitur Mutasi.'),
-                                      backgroundColor: Colors.orange,
-                                    ),
-                                  );
-                                }
-                              : null),
                     ),
                     _buildMenuTile(
                       context,
@@ -1144,66 +1285,20 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                     _buildMenuTile(
                       context,
-                      icon: Icons.account_tree_rounded,
-                      iconColor: const Color(0xFF0284C7),
-                      title: 'Profil & Struktur Wilayah',
-                      subtitle: 'Bagan tata kerja & perangkat pemerintahan',
-                      targetPage: const RegionDirectoryPage(),
-                      isFirst: false,
-                      isLast: true,
-                    ),
-                  ]),
-                  SizedBox(height: 24.h),
-                  _buildSectionHeader(
-                    context,
-                    'Pengaturan & Informasi',
-                  ),
-                  SizedBox(height: 14.h),
-                  _buildMenuGroup(context, [
-                    if (_isLoggedIn) ...[
-                      _buildMenuTile(
-                        context,
-                        icon: Icons.manage_accounts_rounded,
-                        title: 'Edit Profil & Data Diri',
-                        targetPage: const EditProfilePage(),
-                        isFirst: true,
-                        isLast: false,
-                      ),
-                      _buildMenuTile(
-                        context,
-                        icon: Icons.shield_rounded,
-                        title: 'Keamanan & Kata Sandi',
-                        targetPage: const ChangePasswordPage(),
-                        isFirst: false,
-                        isLast: false,
-                      ),
-                      _buildMenuTile(
-                        context,
-                        icon: Icons.account_balance_wallet_rounded,
-                        title: 'Saldo & Alamat',
-                        subtitle: 'Dompet warga dan buku alamat pengiriman',
-                        targetPage: const SaldoAlamatPage(),
-                        isFirst: false,
-                        isLast: false,
-                      ),
-                    ],
-                    _buildMenuTile(
-                      context,
                       icon: Icons.help_outline_rounded,
                       title: 'Pusat Bantuan & FAQ',
                       targetPage: const HelpFaqPage(),
-                      isFirst: !_isLoggedIn,
+                      isFirst: false,
                       isLast: false,
                     ),
                     _buildMenuTile(
                       context,
                       icon: Icons.info_outline_rounded,
-                      title: 'Tentang Sila-DesBeng',
+                      title: 'Tentang SegiDaerah',
                       targetPage: const AboutPage(),
                       isFirst: false,
                       isLast: true,
                     ),
-
                   ]),
                   SizedBox(height: 40.h),
 
@@ -1326,12 +1421,16 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         ),
         SizedBox(width: 10.w),
-        Text(
-          title,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w800,
-            fontSize: 16.sp,
-            letterSpacing: 0.3,
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              fontSize: 16.sp,
+              letterSpacing: 0.3,
+            ),
           ),
         ),
       ],
@@ -1468,99 +1567,137 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   void _showVerificationInvitation(BuildContext context) {
+    final bool isPending = _verificationStatus == 'pending';
+    final bool isRejected = _verificationStatus == 'rejected';
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) {
+      builder: (sheetCtx) {
         return Container(
           decoration: BoxDecoration(
-            color: Theme.of(context).scaffoldBackgroundColor,
+            color: Theme.of(sheetCtx).scaffoldBackgroundColor,
             borderRadius: BorderRadius.only(
               topLeft: Radius.circular(30.r),
               topRight: Radius.circular(30.r),
             ),
           ),
-          padding: EdgeInsets.all(24.w),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 50,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: Colors.grey[400],
-                  borderRadius: BorderRadius.circular(10.r),
-                ),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                24.w,
+                20.h,
+                24.w,
+                MediaQuery.of(sheetCtx).viewInsets.bottom + 24.h,
               ),
-              SizedBox(height: 30.h),
-              Container(
-                padding: EdgeInsets.all(20.w),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.verified_user_rounded,
-                  size: 80.sp,
-                  color: Colors.blue,
-                ),
-              ),
-              SizedBox(height: 24.h),
-              Text(
-                'Buka Akses Penuh!',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(height: 16.h),
-              Text(
-                'Yuk lengkapi data diri Anda untuk menikmati dan mengakses seluruh fitur serta unit layanan BUMDes dengan aman dan nyaman.',
-                textAlign: TextAlign.center,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(height: 1.5),
-              ),
-              SizedBox(height: 32.h),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const VerificationPage(),
-                      ),
-                    ).then((_) => _loadProfile());
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12.r),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 50,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: Colors.grey[400],
+                      borderRadius: BorderRadius.circular(10.r),
                     ),
-                    elevation: 0,
                   ),
-                  child: Text(
-                    'Mulai Lengkapi Data',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp),
+                  SizedBox(height: 24.h),
+                  Container(
+                    padding: EdgeInsets.all(18.w),
+                    decoration: BoxDecoration(
+                      color: (isPending
+                              ? const Color(0xFF0284C7)
+                              : (isRejected ? Colors.redAccent : Colors.blue))
+                          .withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      isPending
+                          ? Icons.hourglass_top_rounded
+                          : (isRejected
+                                ? Icons.error_outline_rounded
+                                : Icons.verified_user_rounded),
+                      size: 64.sp,
+                      color: isPending
+                          ? const Color(0xFF0284C7)
+                          : (isRejected ? Colors.redAccent : Colors.blue),
+                    ),
                   ),
-                ),
+                  SizedBox(height: 20.h),
+                  Text(
+                    isPending
+                        ? 'Pengajuan Sedang Ditinjau'
+                        : (isRejected
+                              ? 'Verifikasi Perlu Diulang'
+                              : 'Buka Akses Penuh Layanan'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(sheetCtx).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  SizedBox(height: 12.h),
+                  Text(
+                    isPending
+                        ? 'Berkas e-KTP dan foto wajah Anda telah dienkripsi di server dan sedang menunggu persetujuan Admin Desa. Layanan akan terbuka otomatis setelah disetujui.'
+                        : (isRejected
+                              ? 'Pengajuan verifikasi sebelumnya belum dapat disetujui oleh Admin Desa. Silakan pindai ulang e-KTP asli dan foto wajah dengan pencahayaan yang terang.'
+                              : 'Verifikasi identitas e-KTP dan wajah Anda satu kali saja untuk mengakses seluruh layanan peminjaman sarana, pembelian gas LPG 3 kg, dan pengajuan berita warga.'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(
+                      sheetCtx,
+                    ).textTheme.bodyMedium?.copyWith(height: 1.45),
+                  ),
+                  SizedBox(height: 28.h),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        Navigator.pop(sheetCtx);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const VerificationPage(),
+                          ),
+                        ).then((_) => _loadProfile());
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                        elevation: 0,
+                      ),
+                      child: Text(
+                        isPending
+                            ? 'Perbarui Pengajuan Data'
+                            : (isRejected
+                                  ? 'Ajukan Ulang Verifikasi'
+                                  : 'Mulai Verifikasi e-KTP & Wajah'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14.5.sp,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 10.h),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(sheetCtx),
+                      style: TextButton.styleFrom(foregroundColor: Colors.grey),
+                      child: Text(isPending ? 'Tutup' : 'Nanti Saja'),
+                    ),
+                  ),
+                ],
               ),
-              SizedBox(height: 12.h),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: TextButton.styleFrom(foregroundColor: Colors.grey),
-                  child: const Text('Nanti Saja'),
-                ),
-              ),
-              SizedBox(height: 20.h),
-            ],
+            ),
           ),
         );
       },

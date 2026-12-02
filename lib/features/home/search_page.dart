@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:siladesbeng_mobile/widgets/custom_cached_image.dart';
 import 'package:siladesbeng_mobile/widgets/premium_header.dart';
-import 'package:siladesbeng_mobile/features/store/store_page.dart';
 import 'package:siladesbeng_mobile/features/news/news_detail_page.dart';
 import 'package:siladesbeng_mobile/features/gas/gas_page.dart';
 import 'package:siladesbeng_mobile/features/rental/car_rental_page.dart';
@@ -96,17 +95,6 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _handleUnitTap(String actionName) async {
-    // Akses publik untuk Pasar Daerah (Toko BUMDes / Toko Daerah)
-    if (actionName == 'Toko BUMDes' ||
-        actionName == 'Toko Daerah' ||
-        actionName.toLowerCase().contains('pasar')) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const StorePage()),
-      );
-      return;
-    }
-
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString('auth_token');
 
@@ -156,16 +144,12 @@ class _SearchPageState extends State<SearchPage> {
     final action = (item['action'] ?? '').toString().toLowerCase();
     final imgUrl = (item['imageUrl'] ?? item['image'] ?? '').toString();
 
-    String fallbackAsset = 'assets/images/PasarDaerah.png';
-    if (title.contains('pasar') || action.contains('toko') || imgUrl.contains('PasarDaerah')) {
-      fallbackAsset = 'assets/images/PasarDaerah.png';
-    } else if (title.contains('gas') || action.contains('gas') || imgUrl.contains('F2')) {
+    String fallbackAsset = 'assets/images/F1.png';
+    if (title.contains('gas') || action.contains('gas') || imgUrl.contains('F2')) {
       fallbackAsset = 'assets/images/F2.png';
-    } else if (title.contains('lapor') || action.contains('lapor')) {
-      fallbackAsset = 'assets/images/lapor.png';
     } else if (title.contains('alat') || action.contains('alat') || imgUrl.contains('F1')) {
       fallbackAsset = 'assets/images/F1.png';
-    } else if (title.contains('mobil') || action.contains('mobil')) {
+    } else if (title.contains('mobil') || action.contains('mobil') || title.contains('transportasi')) {
       fallbackAsset = 'assets/images/mobil.png';
     } else if (title.contains('fasilitas') || action.contains('fasilitas')) {
       fallbackAsset = 'assets/images/fasilitas.png';
@@ -356,7 +340,7 @@ class _SearchPageState extends State<SearchPage> {
                       ),
                       cursorColor: const Color(0xFF0284C7),
                       decoration: InputDecoration(
-                        hintText: 'Cari layanan, pasar, kabar...',
+                        hintText: 'Cari layanan, gas, kabar...',
                         hintStyle: TextStyle(
                           color: Colors.grey[400],
                           fontSize: 13.5,

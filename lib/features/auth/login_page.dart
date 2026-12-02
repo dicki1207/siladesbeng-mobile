@@ -6,8 +6,6 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:siladesbeng_mobile/services/firebase_messaging_service.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:geocoding/geocoding.dart';
 import 'package:siladesbeng_mobile/core/api_config.dart';
 import 'package:siladesbeng_mobile/core/verification_guard.dart';
 import 'package:siladesbeng_mobile/features/auth/register_page.dart';
@@ -83,6 +81,10 @@ class _LoginPageState extends State<LoginPage> {
           'is_verified',
           VerificationGuard.isVerifiedFromApi(data['data']['user']),
         );
+        await prefs.setString(
+          VerificationGuard.statusPrefsKey,
+          VerificationGuard.statusFromApi(data['data']['user']),
+        );
 
         // Update FCM Token
         final fcmToken = await FirebaseMessaging.instance.getToken();
@@ -147,8 +149,12 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _signInWithGoogle() async {
     setState(() => _isLoading = true);
     try {
-      await GoogleSignIn().signOut();
-      final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
+      final googleSignIn = GoogleSignIn(
+        scopes: const ['email', 'profile'],
+        serverClientId: ApiConfig.googleServerClientId,
+      );
+      await googleSignIn.signOut();
+      final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
 
       if (googleUser == null) {
         if (!mounted) return;
@@ -164,49 +170,43 @@ class _LoginPageState extends State<LoginPage> {
 
       final GoogleSignInAuthentication googleAuth =
           await googleUser.authentication;
+      final String? idToken = googleAuth.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Token autentikasi Google tidak tersedia. Periksa konfigurasi OAuth aplikasi.',
+            ),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+        setState(() => _isLoading = false);
+        return;
+      }
       final OAuthCredential credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
+        idToken: idToken,
       );
       final UserCredential userCredential = await FirebaseAuth.instance
           .signInWithCredential(credential);
       final user = userCredential.user;
 
       if (user != null) {
-        String locationName = '';
-        try {
-          LocationPermission permission = await Geolocator.checkPermission();
-          if (permission == LocationPermission.denied) {
-            permission = await Geolocator.requestPermission();
-          }
-          if (permission == LocationPermission.whileInUse ||
-              permission == LocationPermission.always) {
-            Position position = await Geolocator.getCurrentPosition();
-            List<Placemark> placemarks = await Geocoding()
-                .placemarkFromCoordinates(
-                  position.latitude,
-                  position.longitude,
-                );
-            if (placemarks.isNotEmpty) {
-              Placemark place = placemarks[0];
-              locationName = place.subLocality ?? place.locality ?? '';
-            }
-          }
-        } catch (locErr) {
-          debugPrint('Location Error: $locErr');
-        }
+        // Selaras dengan website GoogleController: tidak meminta izin GPS saat login Google.
+        const String locationName = '';
 
         final response = await http.post(
           Uri.parse('${ApiConfig.baseUrl}/api/login/google'),
           headers: {'Accept': 'application/json'},
           body: {
-            'email': user.email ?? '',
-            'name': user.displayName ?? 'Google User',
-            'google_id': user.uid,
+            'id_token': idToken,
             'location_name': locationName,
           },
         );
-        final data = json.decode(response.body);
+        final dynamic decoded = json.decode(response.body);
+        final Map<String, dynamic> data =
+            decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
         if (response.statusCode == 200 || response.statusCode == 201) {
           // 1. Jika butuh pelengkapan data wilayah & nomor HP (Pengguna Baru)
           if (data['status'] == 'needs_completion') {
@@ -219,6 +219,7 @@ class _LoginPageState extends State<LoginPage> {
               backgroundColor: Colors.transparent,
               builder: (ctx) => GoogleCompleteProfileSheet(
                 firebaseUser: user,
+                idToken: idToken,
                 locationName: locationName,
               ),
             );
@@ -340,6 +341,10 @@ class _LoginPageState extends State<LoginPage> {
             await prefs.setBool(
               'is_verified',
               VerificationGuard.isVerifiedFromApi(data['data']['user']),
+            );
+            await prefs.setString(
+              VerificationGuard.statusPrefsKey,
+              VerificationGuard.statusFromApi(data['data']['user']),
             );
             await prefs.remove('profile_image');
             if (user.photoURL != null) {
@@ -871,8 +876,9 @@ class _LoginPageState extends State<LoginPage> {
                   const SizedBox(height: 28),
 
                   // Register Footer Link
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         'Belum punya akun? ',
@@ -931,12 +937,16 @@ class _LoginPageState extends State<LoginPage> {
                             color: Colors.grey[500],
                           ),
                           const SizedBox(width: 5),
-                          Text(
-                            'Terenkripsi & Terintegrasi Pemkab Bengkalis',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.grey[500],
+                          Flexible(
+                            child: Text(
+                              'Terenkripsi & Terintegrasi Kec. Bengkalis',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.grey[500],
+                              ),
                             ),
                           ),
                         ],

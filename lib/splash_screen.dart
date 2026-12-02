@@ -141,7 +141,7 @@ class _SplashScreenState extends State<SplashScreen>
                           const SizedBox(height: 30),
                           // Judul Aplikasi
                           Text(
-                            'SiladesBeng',
+                            'SegiDaerah',
                             style: TextStyle(
                               fontSize: 32,
                               fontWeight: FontWeight.w900,

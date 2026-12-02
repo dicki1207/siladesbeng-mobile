@@ -540,30 +540,37 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 3.5,
-                        height: 15,
-                        decoration: BoxDecoration(
-                          color: _primaryBlue,
-                          borderRadius: BorderRadius.circular(2),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 3.5,
+                          height: 15,
+                          decoration: BoxDecoration(
+                            color: _primaryBlue,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 7),
-                      Text(
-                        'Layanan Wilayah',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          color: isDark
-                              ? Colors.white
-                              : const Color(0xFF0F172A),
-                          letterSpacing: -0.2,
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Layanan Wilayah',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                              letterSpacing: -0.2,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     '3 Modul Aktif',
                     style: TextStyle(
@@ -582,7 +589,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                 key: _keyModulDataWarga,
                 title: 'Buku Induk & Data Warga',
                 description:
-                    'Akses database kependudukan warga RT/RW, data domisili, serta verifikasi status KTP warga setempat.',
+                    'Pantau daftar kependudukan warga RT/RW, data domisili, serta status verifikasi identitas dari Pemerintah Desa.',
                 titleTextStyle: const TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w700,
@@ -601,7 +608,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                   isDark: isDark,
                   icon: Icons.badge_rounded,
                   title: 'Buku Induk & Data Warga',
-                  subtitle: 'Database kependudukan, domisili, & verifikasi KYC',
+                  subtitle: 'Data kependudukan, domisili, & status warga RT/RW',
                   tag: 'Data Warga',
                   gradientColors: [
                     const Color(0xFF0284C7),
@@ -711,28 +718,35 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.security_rounded,
-                              size: 16,
-                              color: isDark
-                                  ? Colors.white70
-                                  : const Color(0xFF334155),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Pelindungan Data Kependudukan',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.security_rounded,
+                                size: 16,
                                 color: isDark
-                                    ? Colors.white
-                                    : const Color(0xFF0F172A),
+                                    ? Colors.white70
+                                    : const Color(0xFF334155),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Pelindungan Data Kependudukan',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13,
+                                    color: isDark
+                                        ? Colors.white
+                                        : const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
@@ -765,7 +779,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'Sesuai UU Pelindungan Data Pribadi (UU PDP No. 27/2022), data NIK, domisili, dan berkas identitas warga wajib dijaga kerahasiaannya dan hanya diverifikasi untuk keperluan administrasi resmi desa.',
+                      'Sesuai UU Pelindungan Data Pribadi (UU PDP No. 27/2022), keputusan validasi identitas lanjutan (KYC) dilakukan oleh Admin Desa. Pengurus RT/RW memantau data domisili warga dengan NIK yang tersensor demi menjaga privasi.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: isDark ? Colors.white70 : const Color(0xFF64748B),
@@ -793,7 +807,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Verifikasi Berkas Warga RT/RW',
+                                'Validasi Identitas oleh Admin Desa',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 12,
@@ -803,7 +817,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                                 ),
                               ),
                               Text(
-                                'Lakukan validasi keaslian data pada modul Buku Induk & Data Warga.',
+                                'Persetujuan verifikasi identitas lanjutan warga ditinjau oleh Admin Desa, sedangkan RT/RW memantau Buku Induk Warga.',
                                 style: TextStyle(
                                   fontSize: 10.5,
                                   color: isDark
@@ -865,21 +879,26 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                 ),
                 child: Icon(icon, color: accentColor, size: 14),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 5,
-                  vertical: 1.5,
-                ),
-                decoration: BoxDecoration(
-                  color: accentColor.withAlpha(isDark ? 30 : 12),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  subtext,
-                  style: TextStyle(
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w800,
-                    color: accentColor,
+              const SizedBox(width: 4),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accentColor.withAlpha(isDark ? 30 : 12),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    subtext,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w800,
+                      color: accentColor,
+                    ),
                   ),
                 ),
               ),

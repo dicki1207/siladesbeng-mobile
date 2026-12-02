@@ -9,6 +9,7 @@ import 'package:siladesbeng_mobile/core/api_config.dart';
 import 'package:siladesbeng_mobile/features/notification/models/notification_model.dart';
 import 'package:siladesbeng_mobile/features/notification/notification_detail_page.dart';
 import 'package:siladesbeng_mobile/features/news/news_detail_page.dart';
+import 'package:siladesbeng_mobile/features/admin/create_news_page.dart';
 import 'package:siladesbeng_mobile/services/news_service.dart';
 
 class NotificationPage extends StatefulWidget {
@@ -280,9 +281,12 @@ class _NotificationPageState extends State<NotificationPage> {
     final isRejected =
         lowerTitle.contains('ditolak') || lowerMessage.contains('ditolak');
 
-    if (type == 'berita' || lowerTitle.contains('kabar berita')) {
+    if (type == 'berita' ||
+        type == 'kabar_status' ||
+        lowerTitle.contains('kabar') ||
+        lowerTitle.contains('kiriman')) {
       return {
-        'label': 'Kabar Berita',
+        'label': 'Kabar Daerah',
         'icon': Icons.newspaper_rounded,
         'gradient': const [Color(0xFF2563EB), Color(0xFF38BDF8)],
         'lightBg': const Color(0xFFEFF6FF),
@@ -376,11 +380,31 @@ class _NotificationPageState extends State<NotificationPage> {
       _markAsRead(notif.id, silent: true);
     }
 
+    // Handle Editorial Workspace notification (/kelola-kabar/{id})
+    if (notif.link != null && notif.link!.contains('kelola-kabar')) {
+      final matches = RegExp(r'/(\d+)').allMatches(notif.link!);
+      if (matches.isNotEmpty) {
+        final itemId = int.tryParse(matches.last.group(1)!);
+        if (itemId != null && mounted) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => CreateNewsPage(existingAnnouncementId: itemId),
+            ),
+          ).then((_) => _fetchNotifications());
+          return;
+        }
+      }
+    }
+
     final isNews = notif.type == 'berita' ||
+        notif.type == 'kabar_status' ||
         notif.type == 'pengumuman' ||
         notif.title.contains('[Kabar Berita]') ||
         notif.title.contains('[Pengumuman Desa]') ||
-        (notif.link != null && notif.link!.contains('announcements'));
+        (notif.link != null &&
+            (notif.link!.contains('announcements') ||
+                notif.link!.contains('kabar-daerah')));
 
     if (isNews) {
       int? newsId;

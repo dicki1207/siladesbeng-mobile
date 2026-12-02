@@ -88,13 +88,6 @@ class _HelpFaqPageState extends State<HelpFaqPage> {
     },
     {
       'category': 'Unit Pelayanan',
-      'icon': Icons.medical_services_rounded,
-      'question': 'Apakah peminjaman Ambulans Desa dikenakan biaya tarif?',
-      'answer':
-          'Untuk kebutuhan medis darurat dan rujukan pasien warga desa, layanan ambulans desa diprioritaskan dan disubsidi penuh (gratis) oleh pemerintah desa. Untuk kebutuhan transportasi medis terjadwal atau ke luar kabupaten, berlaku tarif retribusi penggantian bahan bakar operasional.',
-    },
-    {
-      'category': 'Unit Pelayanan',
       'icon': Icons.account_balance_rounded,
       'question': 'Kapan peminjaman fasilitas umum (aula/gedung desa) digratiskan?',
       'answer':
@@ -107,20 +100,6 @@ class _HelpFaqPageState extends State<HelpFaqPage> {
       'answer':
           'Untuk acara pribadi seperti resepsi pernikahan atau syukuran keluarga, pemohon dikenakan biaya retribusi kebersihan dan pemeliharaan gedung. Pengajuan sewa disarankan dilakukan minimal H-7 acara melalui menu Fasilitas Umum di aplikasi.',
     },
-    {
-      'category': 'Unit Pelayanan',
-      'icon': Icons.storefront_rounded,
-      'question': 'Apa itu layanan Pasar Daerah di aplikasi?',
-      'answer':
-          'Pasar Daerah adalah pasar digital terintegrasi untuk memasarkan produk lokal, hasil bumi, makanan khas, dan kerajinan tangan dari pelaku UMKM serta kelompok tani binaan desa di Kabupaten Bengkalis.',
-    },
-    {
-      'category': 'Unit Pelayanan',
-      'icon': Icons.payment_rounded,
-      'question': 'Metode pembayaran apa saja yang didukung di Pasar Daerah?',
-      'answer':
-          'Pasar Daerah mendukung opsi Tunai/COD (bayar saat barang diterima), Transfer Rekening Bank Manual, hingga pembayaran instan otomatis menggunakan QRIS dan Virtual Account.',
-    },
 
     // ==========================================
     // GABUNG KEMITRAAN DESA
@@ -128,9 +107,9 @@ class _HelpFaqPageState extends State<HelpFaqPage> {
     {
       'category': 'Kemitraan Desa',
       'icon': Icons.handshake_rounded,
-      'question': 'Apa itu Program Kemitraan Desa SiladesBeng?',
+      'question': 'Apa itu Program Kemitraan Desa SegiDaerah?',
       'answer':
-          'Program Kemitraan Desa adalah inisiatif integrasi digital resmi yang memungkinkan Pemerintah Desa dan BUMDes memiliki portal operasional mandiri di dalam ekosistem SiladesBeng untuk mengelola katalog usaha, retribusi kas PADes, persewaan aset, dan pelayanan publik secara transparan.',
+          'Program Kemitraan Desa adalah inisiatif integrasi digital resmi yang memungkinkan Pemerintah Desa dan BUMDes memiliki portal operasional mandiri di dalam ekosistem SegiDaerah untuk mengelola katalog usaha, retribusi kas PADes, persewaan aset, dan pelayanan publik secara transparan.',
     },
     {
       'category': 'Kemitraan Desa',
@@ -156,7 +135,7 @@ class _HelpFaqPageState extends State<HelpFaqPage> {
     {
       'category': 'Kemitraan Desa',
       'icon': Icons.money_off_rounded,
-      'question': 'Apakah bergabung dalam kemitraan SiladesBeng dipungut biaya?',
+      'question': 'Apakah bergabung dalam kemitraan SegiDaerah dipungut biaya?',
       'answer':
           'Tidak ada biaya pendaftaran maupun biaya langganan bulanan (Gratis). Program ini didukung penuh untuk mempercepat digitalisasi desa dan transparansi Pendapatan Asli Desa (PADes) di Kabupaten Bengkalis.',
     },
@@ -188,16 +167,9 @@ class _HelpFaqPageState extends State<HelpFaqPage> {
     {
       'category': 'Akun & Teknis',
       'icon': Icons.apps_rounded,
-      'question': 'Apa itu aplikasi SiladesBeng?',
+      'question': 'Apa itu aplikasi SegiDaerah?',
       'answer':
-          'SiladesBeng adalah Sistem Informasi Layanan Desa dan BUMDes di Kabupaten Bengkalis. Aplikasi ini memudahkan masyarakat desa dalam mengakses layanan publik, penyewaan fasilitas, pemesanan gas, pasar daerah, pengaduan warga, hingga panggilan darurat.',
-    },
-    {
-      'category': 'Akun & Teknis',
-      'icon': Icons.emergency_rounded,
-      'question': 'Apakah fitur Panggilan Darurat dikenakan biaya?',
-      'answer':
-          'Tidak. Fitur Panggilan Darurat terhubung langsung dengan nomor telepon layanan darurat seperti Ambulans, Pemadam Kebakaran, atau Polsek setempat, dan sepenuhnya bebas biaya tambahan.',
+          'SegiDaerah adalah Sistem Sinergi Layanan dan Aspirasi Daerah Kecamatan Bengkalis. Aplikasi ini memudahkan masyarakat desa dalam mengakses layanan publik, penyewaan transportasi, penyewaan alat, pemesanan gas LPG, hingga peminjaman fasilitas umum.',
     },
     {
       'category': 'Akun & Teknis',

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:siladesbeng_mobile/core/verification_guard.dart';
+import 'package:siladesbeng_mobile/features/admin/create_news_page.dart';
 import 'package:siladesbeng_mobile/widgets/custom_cached_image.dart';
 import 'package:siladesbeng_mobile/services/news_service.dart';
 
@@ -144,7 +146,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
     final title = _newsItem['title']?.toString() ?? 'Kabar Daerah Bengkalis';
     final newsId = _newsItem['id']?.toString() ?? '';
     final url = 'https://siladesbeng.inovasia.site/kabar-daerah/$newsId';
-    final text = '$title - Baca selengkapnya di Sila-DesBeng:\n$url';
+    final text = '$title - Baca selengkapnya di SegiDaerah:\n$url';
 
     if (platform == 'whatsapp') {
       final waUri = Uri.parse('whatsapp://send?text=${Uri.encodeComponent(text)}');
@@ -273,6 +275,42 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
             // 3. Info Penulis & Tanggal (Avatar, Nama Wartawan/Humas, Jam Rilis)
             _buildAuthorInfoBar(isDark),
 
+            if (_newsItem['workflow_state']?.toString() == 'cancelled') ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.redAccent.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.redAccent.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      color: Colors.redAccent,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Kegiatan / Pengumuman Dibatalkan: ${_newsItem['cancellation_reason'] ?? 'Telah dibatalkan oleh pengelola wilayah.'}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.redAccent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             const SizedBox(height: 16),
 
             // 4. Slider Gambar / Cover Utama
@@ -284,7 +322,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
 
             const SizedBox(height: 12),
 
-            // 6. Baris Tombol Berbagi Sosial Cepat (Facebook, X, WhatsApp, Telegram, Link)
+            // 6. Baris Tombol Berbagi Sosial Cepat & Kontribusi Dokumentasi Warga
             _buildSocialShareBar(isDark),
 
             const SizedBox(height: 18),
@@ -294,7 +332,10 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
             // 7. Konten Artikel Paragraf dengan Sisipan "Baca Juga >"
             _buildArticleContentWithInlines(isDark),
 
-            const SizedBox(height: 36),
+            // 7b. Kartu Kontribusi Foto Warga (khusus berita kegiatan, di bawah isi artikel)
+            _buildContributionCard(isDark),
+
+            const SizedBox(height: 30),
 
             // 8. Bagian "PILIHAN REDAKSI" (Grid 2 Kolom Berita Bergambar)
             if (!_isLoadingOther && _otherNews.length > 1) ...[
@@ -370,21 +411,138 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
   // ===== 3. INFO PENULIS & TANGGAL =====
   Widget _buildAuthorInfoBar(bool isDark) {
     final author = _newsItem['author']?.toString() ?? 'Humas Pemerintah Daerah';
+    final publisher = _newsItem['publisher']?.toString();
+    final int viewsCount =
+        int.tryParse(_newsItem['views_count']?.toString() ?? '0') ?? 0;
     String dateStr = _newsItem['date']?.toString() ?? '-';
     if (!dateStr.contains('WIB') && !dateStr.contains('wib')) {
       dateStr = '$dateStr WIB';
     }
 
+    final String avatarUrl =
+        (_newsItem['publisher_avatar'] ?? _newsItem['author_avatar'] ?? '')
+            .toString()
+            .trim();
+    final String displayLabel =
+        publisher != null && publisher.isNotEmpty && publisher != author
+            ? '$author • Diterbitkan: $publisher'
+            : author;
+    final String lowerIdentity = displayLabel.toLowerCase();
+    final bool isOfficialPublisher = lowerIdentity.contains('pemerintah') ||
+        lowerIdentity.contains('admin') ||
+        lowerIdentity.contains('desa') ||
+        lowerIdentity.contains('kelurahan') ||
+        lowerIdentity.contains('kecamatan') ||
+        lowerIdentity.contains('humas');
+
+    final List<String> nameParts = author
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final String initials = nameParts.isEmpty
+        ? 'SD'
+        : (nameParts.length == 1
+              ? nameParts.first.substring(0, math.min(2, nameParts.first.length))
+              : '${nameParts.first[0]}${nameParts[1][0]}')
+            .toUpperCase();
+
     return Row(
       children: [
-        CircleAvatar(
-          radius: 19,
-          backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
-          child: const Icon(
-            Icons.person_rounded,
-            size: 22,
-            color: Color(0xFF64748B),
-          ),
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isOfficialPublisher
+                    ? (isDark
+                          ? const Color(0xFF1E3A8A).withValues(alpha: 0.45)
+                          : const Color(0xFFEFF6FF))
+                    : const Color(0xFF2563EB).withValues(alpha: 0.14),
+                border: Border.all(
+                  color: isOfficialPublisher
+                      ? const Color(0xFF93C5FD)
+                      : const Color(0xFF2563EB).withValues(alpha: 0.25),
+                  width: 1.2,
+                ),
+              ),
+              child: ClipOval(
+                child: avatarUrl.isNotEmpty
+                    ? CustomCachedImage(
+                        avatarUrl,
+                        fit: BoxFit.cover,
+                        width: 40,
+                        height: 40,
+                        errorBuilder: (_, _, _) => Center(
+                          child: isOfficialPublisher
+                              ? Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Image.asset(
+                                    'assets/images/logodomain.png',
+                                    fit: BoxFit.contain,
+                                  ),
+                                )
+                              : Text(
+                                  initials,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF1D4ED8),
+                                  ),
+                                ),
+                        ),
+                      )
+                    : (isOfficialPublisher
+                          ? Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: Image.asset(
+                                'assets/images/logodomain.png',
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.account_balance_rounded,
+                                  size: 20,
+                                  color: Color(0xFF1D4ED8),
+                                ),
+                              ),
+                            )
+                          : Center(
+                              child: Text(
+                                initials,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF1D4ED8),
+                                ),
+                              ),
+                            )),
+              ),
+            ),
+            if (isOfficialPublisher)
+              Positioned(
+                bottom: -1,
+                right: -1,
+                child: Container(
+                  width: 15,
+                  height: 15,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2563EB),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.check_rounded,
+                    size: 9,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+          ],
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -392,7 +550,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                author,
+                displayLabel,
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w800,
@@ -401,7 +559,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
               ),
               const SizedBox(height: 2),
               Text(
-                dateStr,
+                viewsCount > 0 ? '$dateStr • Dibaca $viewsCount kali' : dateStr,
                 style: TextStyle(
                   fontSize: 11.5,
                   color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
@@ -417,8 +575,20 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
 
   // ===== 5. KETERANGAN FOTO (PHOTO CAPTION) =====
   Widget _buildPhotoCaption(bool isDark) {
-    final caption = _newsItem['caption']?.toString() ??
-        'Dokumentasi liputan resmi Kabar Daerah Kabupaten Bengkalis.';
+    final List<dynamic> photoCredits = (_newsItem['photo_credits'] is List)
+        ? (_newsItem['photo_credits'] as List)
+        : [];
+    final List<dynamic> textCredits = (_newsItem['text_credits'] is List)
+        ? (_newsItem['text_credits'] as List)
+        : [];
+    String caption = _newsItem['caption']?.toString() ??
+        'Dokumentasi liputan resmi Kabar Daerah Kecamatan Bengkalis.';
+    if (photoCredits.isNotEmpty) {
+      caption = '$caption (Foto oleh: ${photoCredits.join(', ')})';
+    }
+    if (textCredits.isNotEmpty) {
+      caption = '$caption • Kontributor cerita: ${textCredits.join(', ')}';
+    }
 
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 4),
@@ -436,7 +606,10 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
 
   // ===== 6. SOCIAL SHARE TOOLBAR =====
   Widget _buildSocialShareBar(bool isDark) {
-    return Row(
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         // Facebook (Biru)
         _buildSocialButton(
@@ -444,28 +617,24 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
           color: const Color(0xFF1877F2),
           onTap: () => _shareToSocial('facebook'),
         ),
-        const SizedBox(width: 8),
         // X / Twitter (Hitam)
         _buildSocialButton(
-          label: '𝕏',
+          label: 'X',
           color: const Color(0xFF0F1419),
           onTap: () => _shareToSocial('x'),
         ),
-        const SizedBox(width: 8),
         // WhatsApp (Hijau)
         _buildSocialButton(
           icon: Icons.chat_bubble_rounded,
           color: const Color(0xFF25D366),
           onTap: () => _shareToSocial('whatsapp'),
         ),
-        const SizedBox(width: 8),
         // Telegram (Biru Langit)
         _buildSocialButton(
           icon: Icons.send_rounded,
           color: const Color(0xFF229ED9),
           onTap: () => _shareToSocial('telegram'),
         ),
-        const SizedBox(width: 8),
         // Salin Tautan
         _buildSocialButton(
           icon: Icons.link_rounded,
@@ -473,6 +642,127 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
           onTap: () => _copyNewsLink(),
         ),
       ],
+    );
+  }
+
+  // ===== 6b. KARTU KONTRIBUSI DOKUMENTASI WARGA (DI BAWAH ARTIKEL) =====
+  Widget _buildContributionCard(bool isDark) {
+    final int? newsId = int.tryParse(_newsItem['id']?.toString() ?? '');
+    if (newsId == null) return const SizedBox.shrink();
+
+    // Selaras dengan website: tampilkan hanya pada post_category Berita, bukan Pengumuman
+    final String postCategory = (_newsItem['post_category'] ?? '')
+        .toString()
+        .toLowerCase();
+    final String cat = (_newsItem['category'] ?? '').toString().toLowerCase();
+    if (postCategory == 'pengumuman' ||
+        (postCategory.isEmpty && (cat == 'pengumuman' || cat == 'rapat'))) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 18),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF1E293B)
+            : const Color(0xFFF0F7FF),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark
+              ? Colors.white12
+              : const Color(0xFFBFDBFE),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.add_a_photo_rounded,
+              size: 19,
+              color: Color(0xFF2563EB),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Punya foto kegiatan ini?',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Kirim foto tambahan agar ditinjau Admin Desa untuk melengkapi liputan.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: isDark ? Colors.white60 : const Color(0xFF475569),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final ok = await VerificationGuard.ensureVerified(
+                      context,
+                      serviceName: 'Tambah Dokumentasi Kegiatan',
+                    );
+                    if (!ok || !mounted) return;
+                    final updated = await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CreateNewsPage(
+                          initialCategory: 'Berita',
+                          contributionToId: newsId,
+                          contributionTitle: _newsItem['title']?.toString(),
+                        ),
+                      ),
+                    );
+                    if (updated == true) {
+                      _fetchDetails();
+                    }
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF2563EB),
+                    backgroundColor: isDark
+                        ? const Color(0xFF0F172A)
+                        : Colors.white,
+                    side: const BorderSide(color: Color(0xFF2563EB)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    minimumSize: const Size(0, 32),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.upload_rounded, size: 15),
+                  label: const Text(
+                    'Tambah Dokumentasi',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -862,10 +1152,25 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
 
   // ===== 10. BAGIAN "BERITA LAINNYA" (LIST DENGAN THUMBNAIL) =====
   Widget _buildRelatedNewsSection(bool isDark) {
-    // Tampilkan berita sisanya atau fallback ke seluruh berita
-    final itemsToShow = _otherNews.length > 6
+    // Hindari duplikasi artikel yang sudah tampil di "Pilihan Redaksi" (indeks 1..2)
+    final editorialIds = _otherNews.length > 1
+        ? _otherNews
+              .sublist(1, math.min(3, _otherNews.length))
+              .map((e) => e['id'])
+              .toSet()
+        : <dynamic>{};
+
+    final rawPool = _otherNews.length > 6
         ? _otherNews.sublist(6)
         : (_otherNews.length > 3 ? _otherNews.sublist(3) : _otherNews);
+
+    final itemsToShow = rawPool
+        .where((e) => !editorialIds.contains(e['id']))
+        .toList();
+
+    if (!_isLoadingOther && itemsToShow.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1016,35 +1321,63 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 4,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: _newsAccentRed,
-                    borderRadius: BorderRadius.circular(2),
+            Expanded(
+              child: Row(
+                children: [
+                  Container(
+                    width: 4,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: _newsAccentRed,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.5,
-                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-            const Text(
-              'INDEX >',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: _newsAccentRed,
-                letterSpacing: 0.5,
+            const SizedBox(width: 8),
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () {
+                if (Navigator.canPop(context)) {
+                  Navigator.pop(context);
+                }
+              },
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Lihat Semua',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: _newsAccentRed,
+                      ),
+                    ),
+                    SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                      color: _newsAccentRed,
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

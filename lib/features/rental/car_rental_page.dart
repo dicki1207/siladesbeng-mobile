@@ -182,84 +182,68 @@ class _CarRentalPageState extends State<CarRentalPage> {
                 : _rentals.isEmpty
                 ? SliverFillRemaining(
                     hasScrollBody: false,
-                    child: Padding(
-                      padding: EdgeInsets.all(24.0.w),
-                      child: Center(
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 20.w,
-                            vertical: 40.h,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).cardColor,
-                            borderRadius: BorderRadius.circular(30.r),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.grey.withAlpha(20),
-                                blurRadius: 20,
-                                offset: const Offset(0, 10),
+                    child: Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 32.w,
+                          vertical: 40.h,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 76.w,
+                              height: 76.w,
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.06)
+                                    : const Color(0xFFF1F5F9),
+                                shape: BoxShape.circle,
                               ),
-                            ],
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Image.asset(
-                                'assets/images/mobil.png',
-                                width: 150,
-                                height: 150,
-                                errorBuilder: (ctx, err, stack) => Icon(
-                                  Icons.directions_car,
-                                  size: 100.sp,
-                                  color: Colors.blue[600],
-                                ),
+                              child: Icon(
+                                Icons.directions_car_outlined,
+                                size: 38.sp,
+                                color: isDark
+                                    ? Colors.white38
+                                    : const Color(0xFF94A3B8),
                               ),
-                              SizedBox(height: 20.h),
-                              Text(
-                                "Belum Ada Mobil",
-                                style: TextStyle(
-                                  fontSize: 22.sp,
-                                  fontWeight: FontWeight.w800,
-                                  color: Theme.of(
-                                    context,
-                                  ).textTheme.bodyLarge?.color,
-                                ),
+                            ),
+                            SizedBox(height: 18.h),
+                            Text(
+                              'Belum Ada Produk Tersedia',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 17.sp,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF334155),
                               ),
-                              SizedBox(height: 10.h),
-                              Text(
-                                "Mobil untuk disewakan sedang tidak tersedia di wilayah Anda saat ini.",
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 14.sp,
-                                  color:
-                                      Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.color
-                                          ?.withAlpha(150) ??
-                                      Colors.grey,
-                                  height: 1.5,
-                                ),
+                            ),
+                            SizedBox(height: 6.h),
+                            Text(
+                              'Produk Penyewaan Transportasi akan segera ditambahkan.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13.sp,
+                                color: isDark
+                                    ? Colors.white60
+                                    : const Color(0xFF64748B),
+                                height: 1.45,
                               ),
-                              SizedBox(height: 30.h),
-                              ElevatedButton.icon(
-                                onPressed: _fetchRentals,
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Muat Ulang'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.blue[700],
-                                  foregroundColor: Colors.white,
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 24.w,
-                                    vertical: 12.h,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(15.r),
-                                  ),
-                                ),
+                            ),
+                            SizedBox(height: 12.h),
+                            Text(
+                              'Tarik layar ke bawah untuk menyegarkan',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11.5.sp,
+                                color: isDark
+                                    ? Colors.white38
+                                    : const Color(0xFF94A3B8),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

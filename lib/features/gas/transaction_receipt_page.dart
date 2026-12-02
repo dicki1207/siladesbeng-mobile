@@ -107,8 +107,8 @@ class _GasReceiptPageState extends State<GasReceiptPage> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
-          text: 'Bukti Transaksi SilaDesBeng: ${widget.orderNumber}',
-          subject: 'Bukti Transaksi - SilaDesBeng',
+          text: 'Bukti Transaksi SegiDaerah: ${widget.orderNumber}',
+          subject: 'Bukti Transaksi - SegiDaerah',
         ),
       );
     } catch (e) {
@@ -214,7 +214,7 @@ class _GasReceiptPageState extends State<GasReceiptPage> {
                             ),
                             const SizedBox(width: 8),
                             const Text(
-                              'SiladesBeng',
+                              'SegiDaerah',
                               style: TextStyle(
                                 color: Colors.blue,
                                 fontWeight: FontWeight.bold,
@@ -430,7 +430,7 @@ class _GasReceiptPageState extends State<GasReceiptPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            'SiladesBeng',
+                            'SegiDaerah',
                             style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                           const Text(

@@ -56,6 +56,10 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
     return defaultValue;
   }
 
+  String _tariffSuffix(dynamic billingBasis) {
+    return billingBasis?.toString() == 'per_activity' ? '/ Kegiatan' : '/ Hari';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -130,6 +134,9 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
                       item['deskripsi'] ??
                       'Penyewaan perlengkapan berkualitas, kokoh, dan terawat dari BUMDes.',
                   'image': item['image'] ?? item['foto'],
+                  'billing_basis':
+                      item['billing_basis']?.toString() ?? 'per_day',
+                  'payment_info': item['payment_info'],
                   'details':
                       (item['description'] != null &&
                           item['description'].toString().isNotEmpty)
@@ -158,6 +165,9 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
                   'unit': item['unit'] ?? 'unit',
                   'selected': false,
                   'image': item['image'] ?? item['foto'],
+                  'billing_basis':
+                      item['billing_basis']?.toString() ?? 'per_day',
+                  'payment_info': item['payment_info'],
                   'icon': Icons.handyman_outlined,
                   'description': item['description'] ?? item['deskripsi'] ?? '',
                 };
@@ -268,7 +278,7 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
                         ),
                         SizedBox(height: 3.h),
                         Text(
-                          '${_currencyFormat.format(itemPrice)} / Hari',
+                          '${_currencyFormat.format(itemPrice)} ${_tariffSuffix(item['billing_basis'])}',
                           style: TextStyle(
                             fontSize: 14.5.sp,
                             fontWeight: FontWeight.w900,
@@ -367,7 +377,8 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
                               itemInquiry: item['name'] ?? 'Paket Alat',
                               itemImage: item['image'],
                               itemPrice: itemPrice.toString(),
-                              itemUnit: '/ hari',
+                              itemUnit: _tariffSuffix(item['billing_basis'])
+                                  .toLowerCase(),
                             ),
                           ),
                         );
@@ -506,15 +517,69 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
               : 0)
         : _calculateCustomDailyPrice();
 
+    final List<Map<String, dynamic>> packageItems = [];
+    Map<String, dynamic>? paymentInfo;
+    String billingBasis = 'per_day';
+    if (_tabController.index == 0 &&
+        _selectedPackageIndex != null &&
+        _selectedPackageIndex! < _adminPackages.length) {
+      final selectedPkg = _adminPackages[_selectedPackageIndex!];
+      final int pkgId = _parseInt(selectedPkg['id']);
+      billingBasis = selectedPkg['billing_basis']?.toString() ?? 'per_day';
+      if (pkgId > 0) {
+        packageItems.add({
+          'barang_id': pkgId,
+          'quantity': 1,
+          'price': _parseInt(selectedPkg['price']),
+          'billing_basis': billingBasis,
+        });
+      }
+      if (selectedPkg['payment_info'] is Map) {
+        paymentInfo = Map<String, dynamic>.from(
+          selectedPkg['payment_info'] as Map,
+        );
+      }
+    } else {
+      for (final item in _customItems) {
+        if (item['selected'] == true && _parseInt(item['qty']) > 0) {
+          final String itemBasis =
+              item['billing_basis']?.toString() ?? 'per_day';
+          packageItems.add({
+            'barang_id': _parseInt(item['id']),
+            'quantity': _parseInt(item['qty']),
+            'price': _parseInt(item['price']),
+            'billing_basis': itemBasis,
+          });
+          if (paymentInfo == null && item['payment_info'] is Map) {
+            paymentInfo = Map<String, dynamic>.from(
+              item['payment_info'] as Map,
+            );
+          }
+        }
+      }
+      if (packageItems.isNotEmpty) {
+        final bool allPerActivity = packageItems.every(
+          (e) => e['billing_basis']?.toString() == 'per_activity',
+        );
+        billingBasis = allPerActivity ? 'per_activity' : 'per_day';
+      }
+    }
+
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => RentalBookingPage(
           item: {
-            'id': 0,
+            'id': packageItems.isNotEmpty
+                ? packageItems.first['barang_id']
+                : 0,
             'name': packageName,
             'price': pricePerDay,
+            'billing_basis': billingBasis,
             'type': 'paket',
+            'is_package': packageItems.length > 1,
+            'package_items': packageItems,
+            'payment_info': paymentInfo,
             'description': itemsDesc,
             'image': '${ApiConfig.baseUrl}/assets/img/package_placeholder.png',
           },
@@ -634,11 +699,12 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(Icons.inventory_2_rounded, size: 15.sp),
                         SizedBox(width: 5.w),
-                        Text('Paket Alat Desa'),
+                        const Text('Paket Alat Desa'),
                       ],
                     ),
                   ),
@@ -647,11 +713,12 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(Icons.handyman_rounded, size: 15.sp),
                         SizedBox(width: 5.w),
-                        Text('Buat Paket Sendiri'),
+                        const Text('Buat Paket Sendiri'),
                       ],
                     ),
                   ),
@@ -796,26 +863,28 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Tarif Sewa',
-                          style: TextStyle(
-                            fontSize: 11.sp,
-                            color: isDark ? Colors.white38 : Colors.grey[500],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tarif Sewa',
+                            style: TextStyle(
+                              fontSize: 11.sp,
+                              color: isDark ? Colors.white38 : Colors.grey[500],
+                            ),
                           ),
-                        ),
-                        SizedBox(height: 2.h),
-                        Text(
-                          '${_currencyFormat.format(itemPrice)} / Hari',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            color: primaryColor,
-                            fontSize: 15.sp,
+                          SizedBox(height: 2.h),
+                          Text(
+                            '${_currencyFormat.format(itemPrice)} ${_tariffSuffix(item['billing_basis'])}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              color: primaryColor,
+                              fontSize: 15.sp,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     Icon(
                       isSelected
@@ -1104,7 +1173,7 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
                         ),
                         SizedBox(height: 2.h),
                         Text(
-                          '${_currencyFormat.format(price)} / Hari',
+                          '${_currencyFormat.format(price)} ${_tariffSuffix(item['billing_basis'])}',
                           style: TextStyle(
                             fontSize: 12.sp,
                             fontWeight: FontWeight.bold,
@@ -1225,7 +1294,7 @@ class _ToolPackageBookingPageState extends State<ToolPackageBookingPage>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Total Biaya (per hari)',
+                          'Estimasi Total Biaya',
                           style: TextStyle(
                             fontSize: 11.sp,
                             fontWeight: FontWeight.w500,

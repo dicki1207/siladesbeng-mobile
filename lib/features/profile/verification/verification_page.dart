@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:siladesbeng_mobile/features/profile/verification/camera_recording_page.dart';
@@ -15,22 +16,21 @@ class VerificationPage extends StatefulWidget {
 }
 
 class _VerificationPageState extends State<VerificationPage> {
+  static const String _lockedKecamatanName = 'Kecamatan Bengkalis';
+
   final _nameController = TextEditingController();
   final _nikController = TextEditingController();
   final _addressController = TextEditingController();
   final _rtRwController = TextEditingController();
-  String? _selectedKecamatan;
-  String? _selectedKecamatanId;
-  String? _selectedDesa;
 
-  List<dynamic> _kecamatans = [];
+  String _kecamatanLabel = _lockedKecamatanName;
+  String? _selectedDesa;
   List<dynamic> _desas = [];
 
   bool _isLoadingRegions = true;
   final KemitraanService _kemitraanService = KemitraanService();
   final KycService _kycService = KycService();
 
-  // State for OCR-first flow
   bool _hasUploadedKtp = false;
   bool _isProcessingOcr = false;
   int? _kycId;
@@ -42,37 +42,127 @@ class _VerificationPageState extends State<VerificationPage> {
     _fetchRegions();
   }
 
+  @override
+  void dispose() {
+    _cleanupTempFile(_ktpPath);
+    _nameController.dispose();
+    _nikController.dispose();
+    _addressController.dispose();
+    _rtRwController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cleanupTempFile(String? path) async {
+    if (path == null || path.isEmpty) return;
+    try {
+      final lower = path.toLowerCase();
+      if (lower.contains('cache') ||
+          lower.contains('temp') ||
+          lower.contains('cap') ||
+          lower.contains('scaled_')) {
+        final f = File(path);
+        if (await f.exists()) {
+          await f.delete();
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> _fetchRegions() async {
     final regions = await _kemitraanService.getRegions();
-    if (mounted) {
-      setState(() {
-        _kecamatans = regions;
-        _isLoadingRegions = false;
-      });
+    if (!mounted) return;
+
+    Map<String, dynamic>? bengkalisKec;
+    for (final item in regions) {
+      if (item is Map<String, dynamic>) {
+        final name = (item['name'] ?? '').toString().toLowerCase();
+        if (name.contains('bengkalis')) {
+          bengkalisKec = item;
+          break;
+        }
+      }
     }
+    bengkalisKec ??= regions.isNotEmpty && regions.first is Map<String, dynamic>
+        ? regions.first as Map<String, dynamic>
+        : null;
+
+    setState(() {
+      if (bengkalisKec != null) {
+        _kecamatanLabel =
+            bengkalisKec['name']?.toString() ?? _lockedKecamatanName;
+        _desas = (bengkalisKec['children'] as List<dynamic>?) ?? [];
+      }
+      _isLoadingRegions = false;
+    });
+  }
+
+  String _normalizeVillageName(String raw) {
+    return raw
+        .toLowerCase()
+        .replaceAll(RegExp(r'^(desa|kelurahan|kel\.?)\s+'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  String? _matchOcrDesaToDropdown(String? rawOcrDesa) {
+    if (rawOcrDesa == null || rawOcrDesa.trim().isEmpty || _desas.isEmpty) {
+      return null;
+    }
+    final target = _normalizeVillageName(rawOcrDesa);
+    if (target.isEmpty) return null;
+
+    for (final d in _desas) {
+      final candidate = d['name']?.toString() ?? '';
+      final normCandidate = _normalizeVillageName(candidate);
+      if (normCandidate == target ||
+          normCandidate.contains(target) ||
+          target.contains(normCandidate)) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   Future<void> _scanKtp() async {
-    // Open dedicated Shopee/DANA style KTP camera scanner
     final String? imagePath = await Navigator.push<String>(
       context,
       MaterialPageRoute(builder: (_) => const KtpCameraScannerPage()),
     );
 
     if (imagePath != null && mounted) {
-      _processKtpImage(imagePath);
+      await _processKtpImage(imagePath);
     }
   }
 
   Future<void> _pickKtpFromGallery() async {
     final ImagePicker picker = ImagePicker();
-    final XFile? image = await picker.pickImage(source: ImageSource.gallery);
+    final XFile? image = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1920,
+      maxHeight: 1920,
+      imageQuality: 85,
+    );
     if (image != null && mounted) {
-      _processKtpImage(image.path);
+      await _processKtpImage(image.path);
     }
   }
 
+  Future<void> _resetKtpUpload() async {
+    final prevPath = _ktpPath;
+    setState(() {
+      _hasUploadedKtp = false;
+      _kycId = null;
+      _ktpPath = null;
+    });
+    await _cleanupTempFile(prevPath);
+  }
+
   Future<void> _processKtpImage(String path) async {
+    final oldPath = _ktpPath;
+    if (oldPath != null && oldPath != path) {
+      await _cleanupTempFile(oldPath);
+    }
+
     setState(() {
       _isProcessingOcr = true;
       _ktpPath = path;
@@ -87,41 +177,58 @@ class _VerificationPageState extends State<VerificationPage> {
     });
 
     if (response['status'] == 'success') {
-      _kycId = response['kyc_id'];
-      final ocrData = response['ocr_data'] ?? {};
+      _kycId = response['kyc_id'] is int
+          ? response['kyc_id'] as int
+          : int.tryParse(response['kyc_id']?.toString() ?? '');
+      final ocrData = response['ocr_data'] is Map
+          ? Map<String, dynamic>.from(response['ocr_data'] as Map)
+          : <String, dynamic>{};
 
       setState(() {
         _hasUploadedKtp = true;
-        if (ocrData['name'] != null) {
-          _nameController.text = ocrData['name'];
+        if (ocrData['name'] != null &&
+            ocrData['name'].toString().trim().isNotEmpty) {
+          _nameController.text = ocrData['name'].toString().trim();
         }
         if (ocrData['nik'] != null) {
-          _nikController.text = ocrData['nik'];
+          final digitsOnly = ocrData['nik'].toString().replaceAll(
+            RegExp(r'\D'),
+            '',
+          );
+          if (digitsOnly.isNotEmpty) {
+            _nikController.text = digitsOnly;
+          }
         }
-        if (ocrData['address'] != null) {
-          _addressController.text = ocrData['address'];
+        if (ocrData['address'] != null &&
+            ocrData['address'].toString().trim().isNotEmpty) {
+          _addressController.text = ocrData['address'].toString().trim();
         }
 
-        String rtRw = '';
-        if (ocrData['rt'] != null) {
-          rtRw += ocrData['rt'];
+        final rtVal = ocrData['rt']?.toString().trim() ?? '';
+        final rwVal = ocrData['rw']?.toString().trim() ?? '';
+        if (rtVal.isNotEmpty || rwVal.isNotEmpty) {
+          _rtRwController.text = rwVal.isNotEmpty ? '$rtVal/$rwVal' : rtVal;
         }
-        if (ocrData['rw'] != null) {
-          rtRw += '/${ocrData['rw']}';
-        }
-        if (rtRw.isNotEmpty) {
-          _rtRwController.text = rtRw;
+
+        final matchedDesa = _matchOcrDesaToDropdown(
+          ocrData['desa']?.toString(),
+        );
+        if (matchedDesa != null) {
+          _selectedDesa = matchedDesa;
         }
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('e-KTP berhasil dipindai & data terbaca otomatis!'),
+          content: Text('e-KTP berhasil dipindai & data terbaca otomatis.'),
           backgroundColor: Color(0xFF10B981),
           behavior: SnackBarBehavior.floating,
         ),
       );
     } else {
+      await _cleanupTempFile(path);
+      if (!mounted) return;
+      setState(() => _ktpPath = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(response['message'] ?? 'Gagal membaca e-KTP.'),
@@ -133,37 +240,64 @@ class _VerificationPageState extends State<VerificationPage> {
   }
 
   void _proceedToCamera() {
-    if (_nameController.text.isEmpty ||
-        _nikController.text.isEmpty ||
-        _addressController.text.isEmpty ||
-        _selectedKecamatan == null ||
-        _selectedDesa == null) {
+    final cleanNik = _nikController.text.replaceAll(RegExp(r'\s+'), '');
+    final cleanName = _nameController.text.trim();
+    final cleanAddress = _addressController.text.trim();
+
+    if (_kycId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Harap lengkapi semua data!'),
+          content: Text('Silakan pindai atau unggah foto e-KTP terlebih dahulu.'),
           backgroundColor: Colors.redAccent,
         ),
       );
       return;
     }
 
-    Navigator.push(
+    if (cleanName.isEmpty || cleanAddress.isEmpty || _selectedDesa == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Harap lengkapi Nama, Desa/Kelurahan, dan Alamat sesuai e-KTP.',
+          ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    if (!RegExp(r'^\d{16}$').hasMatch(cleanNik)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('NIK harus terdiri dari tepat 16 digit angka.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => CameraRecordingPage(
           kycId: _kycId,
-          nik: _nikController.text,
-          name: _nameController.text,
-          address: _addressController.text,
-          rtRw: _rtRwController.text,
-          kecamatan: _selectedKecamatan,
+          nik: cleanNik,
+          name: cleanName,
+          address: cleanAddress,
+          rtRw: _rtRwController.text.trim(),
+          kecamatan: _kecamatanLabel,
           desa: _selectedDesa,
         ),
       ),
-    ).then((isVerified) {
+    ).then((isSubmitted) async {
       if (!mounted) return;
-      if (isVerified == true) {
-        Navigator.pop(context, true); // Return to profile and reload
+      if (isSubmitted == true) {
+        final pathToClean = _ktpPath;
+        _ktpPath = null;
+        await _cleanupTempFile(pathToClean);
+        if (mounted) {
+          Navigator.pop(context, true);
+        }
       }
     });
   }
@@ -176,12 +310,12 @@ class _VerificationPageState extends State<VerificationPage> {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text(
-          'Lengkapi Data Diri',
+          'Verifikasi Identitas (e-KYC)',
           style: TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.bold,
-            fontSize: 17.sp,
-            letterSpacing: 0.3,
+            fontSize: 16.5.sp,
+            letterSpacing: 0.2,
           ),
         ),
         backgroundColor: const Color(0xFF2563EB),
@@ -242,53 +376,60 @@ class _VerificationPageState extends State<VerificationPage> {
 
   Widget _buildLoadingState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (_ktpPath != null) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16.r),
-              child: Container(
-                decoration: BoxDecoration(
-                  border: Border.all(color: const Color(0xFF2563EB), width: 2),
-                  borderRadius: BorderRadius.circular(16.r),
-                ),
-                child: Image.file(
-                  File(_ktpPath!),
-                  width: 220,
-                  height: 140,
-                  fit: BoxFit.cover,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 24.w),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (_ktpPath != null && File(_ktpPath!).existsSync()) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16.r),
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: const Color(0xFF2563EB),
+                      width: 2,
+                    ),
+                    borderRadius: BorderRadius.circular(16.r),
+                  ),
+                  child: Image.file(
+                    File(_ktpPath!),
+                    width: 220,
+                    height: 140,
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
+              SizedBox(height: 24.h),
+            ],
+            const CircularProgressIndicator(color: Color(0xFF2563EB)),
+            SizedBox(height: 18.h),
+            Text(
+              'Membaca Data e-KTP (OCR)...',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
             ),
-            SizedBox(height: 24.h),
+            SizedBox(height: 4.h),
+            Text(
+              'Mengekstrak NIK, Nama, dan Alamat serta mengenkripsi berkas di server',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.sp, color: Colors.grey),
+            ),
           ],
-          const CircularProgressIndicator(color: Color(0xFF2563EB)),
-          SizedBox(height: 18.h),
-          Text(
-            'Membaca Data e-KTP (OCR)...',
-            style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
-          ),
-          SizedBox(height: 4.h),
-          Text(
-            'Mengekstrak NIK, Nama, dan Alamat secara otomatis',
-            style: TextStyle(fontSize: 12.sp, color: Colors.grey),
-          ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildUploadState() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = const Color(0xFF0EA5E9);
+    const primaryColor = Color(0xFF0EA5E9);
 
     return SingleChildScrollView(
       padding: EdgeInsets.symmetric(horizontal: 20.0.w, vertical: 16.0.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Banner / Instruksi Atas
           Container(
             padding: EdgeInsets.all(16.w),
             decoration: BoxDecoration(
@@ -324,7 +465,7 @@ class _VerificationPageState extends State<VerificationPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Pindai e-KTP Asli',
+                        'Langkah 1: Pindai e-KTP Asli',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 14.5.sp,
@@ -335,7 +476,7 @@ class _VerificationPageState extends State<VerificationPage> {
                       ),
                       SizedBox(height: 3.h),
                       Text(
-                        'Posisikan e-KTP Anda di dalam bingkai kamera untuk verifikasi data otomatis.',
+                        'Posisikan e-KTP di dalam bingkai kamera untuk ekstraksi data otomatis.',
                         style: TextStyle(
                           fontSize: 12.sp,
                           color: isDark
@@ -350,10 +491,7 @@ class _VerificationPageState extends State<VerificationPage> {
               ],
             ),
           ),
-
           SizedBox(height: 20.h),
-
-          // Interactive KTP Scanner Preview Card
           GestureDetector(
             onTap: _scanKtp,
             child: AspectRatio(
@@ -378,14 +516,13 @@ class _VerificationPageState extends State<VerificationPage> {
                 ),
                 child: Stack(
                   children: [
-                    // Corner HUD Brackets
                     Positioned(
                       top: 14.h,
                       left: 14.w,
                       child: Container(
                         width: 22,
                         height: 22,
-                        decoration: BoxDecoration(
+                        decoration: const BoxDecoration(
                           border: Border(
                             top: BorderSide(color: primaryColor, width: 3),
                             left: BorderSide(color: primaryColor, width: 3),
@@ -399,7 +536,7 @@ class _VerificationPageState extends State<VerificationPage> {
                       child: Container(
                         width: 22,
                         height: 22,
-                        decoration: BoxDecoration(
+                        decoration: const BoxDecoration(
                           border: Border(
                             top: BorderSide(color: primaryColor, width: 3),
                             right: BorderSide(color: primaryColor, width: 3),
@@ -413,7 +550,7 @@ class _VerificationPageState extends State<VerificationPage> {
                       child: Container(
                         width: 22,
                         height: 22,
-                        decoration: BoxDecoration(
+                        decoration: const BoxDecoration(
                           border: Border(
                             bottom: BorderSide(color: primaryColor, width: 3),
                             left: BorderSide(color: primaryColor, width: 3),
@@ -427,7 +564,7 @@ class _VerificationPageState extends State<VerificationPage> {
                       child: Container(
                         width: 22,
                         height: 22,
-                        decoration: BoxDecoration(
+                        decoration: const BoxDecoration(
                           border: Border(
                             bottom: BorderSide(color: primaryColor, width: 3),
                             right: BorderSide(color: primaryColor, width: 3),
@@ -435,46 +572,49 @@ class _VerificationPageState extends State<VerificationPage> {
                         ),
                       ),
                     ),
-
-                    // Center Scanner Illustration & Action Hint
                     Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: EdgeInsets.all(16.w),
-                            decoration: BoxDecoration(
-                              color: primaryColor.withValues(alpha: 0.12),
-                              shape: BoxShape.circle,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16.w),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: EdgeInsets.all(14.w),
+                              decoration: BoxDecoration(
+                                color: primaryColor.withValues(alpha: 0.12),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.camera_enhance_rounded,
+                                color: primaryColor,
+                                size: 34.sp,
+                              ),
                             ),
-                            child: Icon(
-                              Icons.camera_enhance_rounded,
-                              color: primaryColor,
-                              size: 38.sp,
+                            SizedBox(height: 10.h),
+                            Text(
+                              'Ketuk untuk Membuka Kamera',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13.5.sp,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF1E293B),
+                              ),
                             ),
-                          ),
-                          SizedBox(height: 12.h),
-                          Text(
-                            'Ketuk untuk Membuka Kamera',
-                            style: TextStyle(
-                              fontSize: 13.5.sp,
-                              fontWeight: FontWeight.bold,
-                              color: isDark
-                                  ? Colors.white
-                                  : const Color(0xFF1E293B),
+                            SizedBox(height: 4.h),
+                            Text(
+                              'Mendukung pembacaan NIK & Nama otomatis',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11.5.sp,
+                                color: isDark
+                                    ? Colors.white60
+                                    : const Color(0xFF64748B),
+                              ),
                             ),
-                          ),
-                          SizedBox(height: 4.h),
-                          Text(
-                            'Mendukung deteksi NIK & Nama otomatis',
-                            style: TextStyle(
-                              fontSize: 11.5.sp,
-                              color: isDark
-                                  ? Colors.white60
-                                  : const Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -482,10 +622,7 @@ class _VerificationPageState extends State<VerificationPage> {
               ),
             ),
           ),
-
           SizedBox(height: 20.h),
-
-          // Action Buttons
           SizedBox(
             width: double.infinity,
             height: 48,
@@ -493,7 +630,7 @@ class _VerificationPageState extends State<VerificationPage> {
               onPressed: _scanKtp,
               icon: Icon(Icons.camera_alt_rounded, size: 18.sp),
               label: Text(
-                'Buka Scanner e-KTP',
+                'Buka Pemindai e-KTP',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp),
               ),
               style: ElevatedButton.styleFrom(
@@ -506,9 +643,7 @@ class _VerificationPageState extends State<VerificationPage> {
               ),
             ),
           ),
-
           SizedBox(height: 10.h),
-
           SizedBox(
             width: double.infinity,
             height: 46,
@@ -521,6 +656,8 @@ class _VerificationPageState extends State<VerificationPage> {
               ),
               label: Text(
                 'Unggah Foto KTP dari Galeri',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: 13.5.sp,
@@ -537,10 +674,7 @@ class _VerificationPageState extends State<VerificationPage> {
               ),
             ),
           ),
-
           SizedBox(height: 20.h),
-
-          // Tips & Ketentuan Card
           Container(
             padding: EdgeInsets.all(16.w),
             decoration: BoxDecoration(
@@ -561,25 +695,31 @@ class _VerificationPageState extends State<VerificationPage> {
                       size: 18.sp,
                     ),
                     SizedBox(width: 8.w),
-                    Text(
-                      'Panduan Pemindaian e-KTP:',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13.sp,
-                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                    Expanded(
+                      child: Text(
+                        'Panduan Pemindaian e-KTP:',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13.sp,
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF1E293B),
+                        ),
                       ),
                     ),
                   ],
                 ),
                 SizedBox(height: 10.h),
-                _buildTipRow('Gunakan e-KTP fisik asli (bukan fotokopi).'),
+                _buildTipRow('Gunakan e-KTP fisik asli (maksimal ukuran 5 MB).'),
                 SizedBox(height: 6.h),
                 _buildTipRow(
                   'Pastikan seluruh bagian KTP masuk ke dalam bingkai.',
                 ),
                 SizedBox(height: 6.h),
                 _buildTipRow(
-                  'Pastikan tulisan NIK & Nama jelas serta tidak terkena pantulan cahaya.',
+                  'Pastikan tulisan NIK & Nama jelas serta tidak tertutup kilau lampu.',
                 ),
               ],
             ),
@@ -615,42 +755,51 @@ class _VerificationPageState extends State<VerificationPage> {
   }
 
   Widget _buildFormState() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return SingleChildScrollView(
-      padding: EdgeInsets.all(24.0.w),
+      padding: EdgeInsets.all(20.0.w),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Banner/Header
           Container(
-            padding: EdgeInsets.all(16.w),
+            padding: EdgeInsets.all(14.w),
             decoration: BoxDecoration(
-              color: Colors.green.withAlpha(20),
+              color: const Color(0xFF10B981).withAlpha(20),
               borderRadius: BorderRadius.circular(15.r),
-              border: Border.all(color: Colors.green.withAlpha(50)),
+              border: Border.all(color: const Color(0xFF10B981).withAlpha(60)),
             ),
             child: Row(
               children: [
-                Icon(Icons.check_circle, color: Colors.green, size: 40.sp),
-                SizedBox(width: 16.w),
+                Icon(
+                  Icons.check_circle_rounded,
+                  color: const Color(0xFF10B981),
+                  size: 32.sp,
+                ),
+                SizedBox(width: 12.w),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'KTP Berhasil Dibaca',
+                        'Konfirmasi Data e-KTP',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          color: Theme.of(context).textTheme.bodyLarge?.color,
+                          fontSize: 14.sp,
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF0F172A),
                         ),
                       ),
-                      SizedBox(height: 4.h),
+                      SizedBox(height: 3.h),
                       Text(
-                        'Silakan periksa kembali dan lengkapi data yang belum terisi sebelum lanjut verifikasi wajah.',
+                        'Periksa dan perbaiki jika ada teks hasil pemindaian yang belum tepat sebelum lanjut verifikasi wajah.',
                         style: TextStyle(
                           fontSize: 12.sp,
-                          color: Theme.of(
-                            context,
-                          ).textTheme.bodyMedium?.color?.withAlpha(180),
+                          color: isDark
+                              ? Colors.white70
+                              : const Color(0xFF475569),
+                          height: 1.35,
                         ),
                       ),
                     ],
@@ -659,78 +808,90 @@ class _VerificationPageState extends State<VerificationPage> {
               ],
             ),
           ),
-
-          SizedBox(height: 30.h),
-
-          _buildTextField(
-            controller: _nameController,
-            labelText: 'Nama Lengkap (Sesuai KTP)',
-            icon: Icons.person_outline,
-          ),
-
-          _buildTextField(
-            controller: _nikController,
-            labelText: 'NIK KTP (16 Digit)',
-            icon: Icons.badge_outlined,
-            keyboardType: TextInputType.number,
-          ),
-
-          // Kecamatan Dropdown
-          Padding(
-            padding: EdgeInsets.only(bottom: 16.h),
-            child: DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _selectedKecamatanId,
-              icon: const Icon(Icons.arrow_drop_down, color: Colors.grey),
-              decoration: InputDecoration(
-                hintText: 'Pilih Kecamatan',
-                hintStyle: const TextStyle(color: Colors.grey),
-                prefixIcon: Icon(
-                  Icons.map_outlined,
-                  color: Theme.of(context).iconTheme.color,
-                ),
-                filled: true,
-                fillColor: Theme.of(context).brightness == Brightness.dark
-                    ? const Color(0xFF1E1E1E)
-                    : Colors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(15.r),
-                  borderSide: BorderSide(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? Colors.grey[800]!
-                        : Colors.grey[300]!,
-                  ),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(15.r),
-                  borderSide: BorderSide(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? Colors.grey[800]!
-                        : Colors.grey[300]!,
-                  ),
-                ),
+          if (_ktpPath != null && File(_ktpPath!).existsSync()) ...[
+            SizedBox(height: 16.h),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14.r),
+              child: AspectRatio(
+                aspectRatio: 1.58,
+                child: Image.file(File(_ktpPath!), fit: BoxFit.cover),
               ),
-              items: _kecamatans.map((kec) {
-                return DropdownMenuItem<String>(
-                  value: kec['id'].toString(),
-                  child: Text(kec['name']),
-                );
-              }).toList(),
-              onChanged: (val) {
-                setState(() {
-                  _selectedKecamatanId = val;
-                  final selectedKec = _kecamatans.firstWhere(
-                    (k) => k['id'].toString() == val,
-                  );
-                  _selectedKecamatan = selectedKec['name'];
-                  _selectedDesa = null;
-                  _desas = selectedKec['children'] ?? [];
-                });
-              },
+            ),
+          ],
+          SizedBox(height: 10.h),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _resetKtpUpload,
+              icon: Icon(Icons.refresh_rounded, size: 16.sp),
+              label: Text(
+                'Unggah Ulang e-KTP',
+                style: TextStyle(fontSize: 12.5.sp, fontWeight: FontWeight.w600),
+              ),
             ),
           ),
-
-          // Desa Dropdown
+          SizedBox(height: 8.h),
+          _buildTextField(
+            controller: _nameController,
+            labelText: 'Nama Lengkap (Sesuai e-KTP)',
+            icon: Icons.person_outline_rounded,
+          ),
+          _buildTextField(
+            controller: _nikController,
+            labelText: 'NIK e-KTP (16 Digit)',
+            icon: Icons.badge_outlined,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(16),
+            ],
+          ),
+          // Kecamatan Terkunci (Kecamatan Bengkalis)
+          Padding(
+            padding: EdgeInsets.only(bottom: 16.h),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 18.w, vertical: 15.h),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF1E293B).withAlpha(180)
+                    : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(15.r),
+                border: Border.all(
+                  color: isDark ? Colors.white12 : const Color(0xFFCBD5E1),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.map_outlined,
+                    size: 20.sp,
+                    color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  ),
+                  SizedBox(width: 12.w),
+                  Expanded(
+                    child: Text(
+                      _kecamatanLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? Colors.white70
+                            : const Color(0xFF334155),
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 16.sp,
+                    color: Colors.grey,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Desa / Kelurahan Dropdown (31 Desa/Kelurahan Kecamatan Bengkalis)
           Padding(
             padding: EdgeInsets.only(bottom: 16.h),
             child: DropdownButtonFormField<String>(
@@ -738,37 +899,36 @@ class _VerificationPageState extends State<VerificationPage> {
               initialValue: _selectedDesa,
               icon: const Icon(Icons.arrow_drop_down, color: Colors.grey),
               decoration: InputDecoration(
-                hintText: 'Pilih Desa / Kelurahan',
+                hintText: 'Pilih Desa / Kelurahan Domisili',
                 hintStyle: const TextStyle(color: Colors.grey),
                 prefixIcon: Icon(
                   Icons.location_city_outlined,
                   color: Theme.of(context).iconTheme.color,
                 ),
                 filled: true,
-                fillColor: Theme.of(context).brightness == Brightness.dark
-                    ? const Color(0xFF1E1E1E)
-                    : Colors.white,
+                fillColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(15.r),
                   borderSide: BorderSide(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? Colors.grey[800]!
-                        : Colors.grey[300]!,
+                    color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
                   ),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(15.r),
                   borderSide: BorderSide(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? Colors.grey[800]!
-                        : Colors.grey[300]!,
+                    color: isDark ? Colors.grey[800]! : Colors.grey[300]!,
                   ),
                 ),
               ),
               items: _desas.map((desa) {
+                final nameStr = desa['name'].toString();
                 return DropdownMenuItem<String>(
-                  value: desa['name'].toString(),
-                  child: Text(desa['name']),
+                  value: nameStr,
+                  child: Text(
+                    nameStr,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 );
               }).toList(),
               onChanged: _desas.isEmpty
@@ -780,36 +940,38 @@ class _VerificationPageState extends State<VerificationPage> {
                     },
             ),
           ),
-
           _buildTextField(
             controller: _rtRwController,
             labelText: 'RT / RW (Contoh: 001/002)',
-            icon: Icons.map_outlined,
+            icon: Icons.pin_drop_outlined,
           ),
-
           _buildTextField(
             controller: _addressController,
             labelText: 'Alamat Lengkap (Jalan, No. Rumah)',
             icon: Icons.home_outlined,
           ),
-
-          SizedBox(height: 30.h),
-          ElevatedButton.icon(
-            onPressed: _proceedToCamera,
-            icon: const Icon(Icons.face),
-            label: const Text(
-              'Lanjut Verifikasi Wajah',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            style: ElevatedButton.styleFrom(
-              padding: EdgeInsets.symmetric(vertical: 16.h),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(15.r),
+          SizedBox(height: 16.h),
+          SizedBox(
+            height: 50,
+            child: ElevatedButton.icon(
+              onPressed: _proceedToCamera,
+              icon: const Icon(Icons.face_rounded),
+              label: const Text(
+                'Data Sesuai, Lanjut Verifikasi Wajah',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.bold),
               ),
-              backgroundColor: Theme.of(context).primaryColor,
-              foregroundColor: Colors.white,
+              style: ElevatedButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15.r),
+                ),
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+              ),
             ),
           ),
+          SizedBox(height: 20.h),
         ],
       ),
     );
@@ -820,6 +982,7 @@ class _VerificationPageState extends State<VerificationPage> {
     required String labelText,
     required IconData icon,
     TextInputType keyboardType = TextInputType.text,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
@@ -827,10 +990,11 @@ class _VerificationPageState extends State<VerificationPage> {
       child: TextField(
         controller: controller,
         keyboardType: keyboardType,
+        inputFormatters: inputFormatters,
         style: TextStyle(color: Theme.of(context).textTheme.bodyLarge?.color),
         decoration: InputDecoration(
-          hintText: labelText,
-          hintStyle: const TextStyle(color: Colors.grey),
+          labelText: labelText,
+          labelStyle: const TextStyle(color: Colors.grey),
           prefixIcon: Icon(icon, color: Theme.of(context).iconTheme.color),
           filled: true,
           fillColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
